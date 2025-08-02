@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
-import { Mic, MicOff, Trash2 } from 'lucide-react';
+import { Mic, MicOff, Trash2, Monitor, Phone, Wifi, WifiOff, Settings } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
@@ -10,13 +10,28 @@ import { oneDark } from 'react-syntax-highlighter/dist/cjs/styles/prism';
 interface LogEntry {
   timestamp: number;
   message: string;
-  type: 'info' | 'error' | 'latency' | 'llm';
+  type: 'info' | 'error' | 'latency' | 'llm' | 'agent' | 'tool';
 }
 
 interface ChatMessage {
-  role: 'user' | 'assistant' | 'transcript';
+  role: 'user' | 'assistant' | 'transcript' | 'system';
   content: string;
   isFinal?: boolean;
+  source?: 'computer_agent' | 'phone_agent';
+}
+
+interface AgentStatus {
+  connected: boolean;
+  status: string;
+  lastUpdate?: number;
+}
+
+interface ComputerAgentStatus {
+  connected: boolean;
+  port: number;
+  queuedMessages: number;
+  pendingRequests: number;
+  reconnectAttempts: number;
 }
 
 interface TabButtonProps {
@@ -62,6 +77,107 @@ const TabButton: React.FC<TabButtonProps> = ({ active, onClick, children }) => (
   </button>
 );
 
+// Agent Status Component
+const AgentStatusCard: React.FC<{
+  title: string;
+  icon: React.ReactNode;
+  status: AgentStatus;
+  details?: any;
+}> = ({ title, icon, status, details }) => (
+  <Card className="h-full">
+    <CardHeader className="pb-3">
+      <CardTitle className="flex items-center gap-2 text-base">
+        {icon}
+        {title}
+      </CardTitle>
+    </CardHeader>
+    <CardContent className="space-y-3">
+      <div className="flex items-center gap-2">
+        <div className={`w-3 h-3 rounded-full ${
+          status.connected ? 'bg-green-500' : 'bg-red-500'
+        }`} />
+        <span className={`text-sm font-medium ${
+          status.connected ? 'text-green-700' : 'text-red-700'
+        }`}>
+          {status.connected ? '已连接' : '未连接'}
+        </span>
+      </div>
+      
+      <div className="text-sm text-gray-600">
+        状态: <span className="font-medium">{status.status}</span>
+      </div>
+      
+      {status.lastUpdate && (
+        <div className="text-xs text-gray-500">
+          最后更新: {new Date(status.lastUpdate).toLocaleTimeString()}
+        </div>
+      )}
+      
+      {details && (
+        <div className="space-y-1 pt-2 border-t border-gray-200">
+          {Object.entries(details).map(([key, value]) => (
+            <div key={key} className="flex justify-between text-xs">
+              <span className="text-gray-500">{key}:</span>
+              <span className="font-medium">{String(value)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </CardContent>
+  </Card>
+);
+
+// Computer Agent Status Component
+const ComputerAgentStatusCard: React.FC<{
+  status: ComputerAgentStatus;
+}> = ({ status }) => (
+  <Card className="h-full">
+    <CardHeader className="pb-3">
+      <CardTitle className="flex items-center gap-2 text-base">
+        <Monitor className="w-5 h-5" />
+        Computer Agent
+      </CardTitle>
+    </CardHeader>
+    <CardContent className="space-y-3">
+      <div className="flex items-center gap-2">
+        <div className={`w-3 h-3 rounded-full ${
+          status.connected ? 'bg-green-500' : 'bg-red-500'
+        }`} />
+        <span className={`text-sm font-medium ${
+          status.connected ? 'text-green-700' : 'text-red-700'
+        }`}>
+          {status.connected ? '已连接' : '未连接'}
+        </span>
+      </div>
+      
+      <div className="grid grid-cols-2 gap-2 text-sm">
+        <div>
+          <span className="text-gray-500">端口:</span>
+          <span className="ml-1 font-medium">{status.port}</span>
+        </div>
+        <div>
+          <span className="text-gray-500">队列:</span>
+          <span className="ml-1 font-medium">{status.queuedMessages}</span>
+        </div>
+        <div>
+          <span className="text-gray-500">请求:</span>
+          <span className="ml-1 font-medium">{status.pendingRequests}</span>
+        </div>
+        <div>
+          <span className="text-gray-500">重连:</span>
+          <span className="ml-1 font-medium">{status.reconnectAttempts}</span>
+        </div>
+      </div>
+      
+      {!status.connected && status.reconnectAttempts > 0 && (
+        <div className="text-xs text-amber-600 bg-amber-50 p-2 rounded">
+          正在尝试重新连接... ({status.reconnectAttempts} 次尝试)
+        </div>
+      )}
+    </CardContent>
+  </Card>
+);
+
 export default function Home() {
   const [isRecording, setIsRecording] = useState(false);
   const [logs, setLogs] = useState<LogEntry[]>([]);
@@ -91,7 +207,20 @@ export default function Home() {
   const logsRef = useRef<HTMLDivElement>(null);
   const shouldAutoScrollChatRef = useRef(true);
   const shouldAutoScrollLogsRef = useRef(true);
-  const [activeTab, setActiveTab] = useState<'chat' | 'logs'>('chat');
+  const [activeTab, setActiveTab] = useState<'chat' | 'logs' | 'agents'>('chat');
+  
+  // Agent status states
+  const [phoneAgentStatus, setPhoneAgentStatus] = useState<AgentStatus>({
+    connected: false,
+    status: 'disconnected'
+  });
+  const [computerAgentStatus, setComputerAgentStatus] = useState<ComputerAgentStatus>({
+    connected: false,
+    port: 3002,
+    queuedMessages: 0,
+    pendingRequests: 0,
+    reconnectAttempts: 0
+  });
 
   const addLog = (message: string, type: LogEntry['type'] = 'info') => {
     setLogs(prev => [...prev, {
@@ -122,6 +251,14 @@ export default function Home() {
     websocketRef.current.binaryType = 'arraybuffer';
 
     websocketRef.current.onopen = () => {
+      // Update Phone Agent status
+      setPhoneAgentStatus(prev => ({
+        ...prev,
+        connected: true,
+        status: 'connected',
+        lastUpdate: Date.now()
+      }));
+      
       // Start sending pings when connection opens
       if (pingIntervalRef.current) {
         clearInterval(pingIntervalRef.current);
@@ -295,6 +432,33 @@ export default function Home() {
                 ];
               });
               break;
+
+            case 'tool_call':
+              addLog(`🔧 工具调用: ${jsonData.tool} - ${jsonData.action}`, 'tool');
+              break;
+
+            case 'tool_result':
+              const toolResultType = jsonData.success ? 'tool' : 'error';
+              const toolResultIcon = jsonData.success ? '✅' : '❌';
+              addLog(`${toolResultIcon} 工具结果: ${jsonData.message}`, toolResultType);
+              break;
+
+            case 'computer_agent_status':
+              setComputerAgentStatus(prev => ({
+                ...prev,
+                ...jsonData.status,
+                lastUpdate: Date.now()
+              }));
+              addLog(`🖥️ Computer Agent状态更新: ${jsonData.status.connected ? '已连接' : '未连接'}`, 'agent');
+              break;
+
+            case 'phone_agent_status':
+              setPhoneAgentStatus(prev => ({
+                ...prev,
+                status: jsonData.status,
+                lastUpdate: Date.now()
+              }));
+              break;
             
             case 'debug_info':
               addLog(jsonData.message, 'info');
@@ -315,11 +479,23 @@ export default function Home() {
 
     websocketRef.current.onclose = () => {
       addLog('WebSocket closed');
+      setPhoneAgentStatus(prev => ({
+        ...prev,
+        connected: false,
+        status: 'disconnected',
+        lastUpdate: Date.now()
+      }));
       websocketRef.current = null;
     };
 
     websocketRef.current.onerror = (error) => {
       addLog(`WebSocket error: ${error}`, 'error');
+      setPhoneAgentStatus(prev => ({
+        ...prev,
+        connected: false,
+        status: 'error',
+        lastUpdate: Date.now()
+      }));
     };
   };
 
@@ -549,6 +725,39 @@ export default function Home() {
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-100 p-2 sm:p-4">
+      {/* Top Status Bar */}
+      <div className="mb-4 bg-white rounded-lg p-3 shadow-sm">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <h1 className="text-lg font-semibold text-gray-800">双智能体协同系统</h1>
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-1">
+                <Phone className="w-4 h-4" />
+                <span className="text-sm">Phone Agent</span>
+                <div className={`w-2 h-2 rounded-full ${
+                  phoneAgentStatus.connected ? 'bg-green-500' : 'bg-red-500'
+                }`} />
+              </div>
+              <div className="flex items-center gap-1">
+                <Monitor className="w-4 h-4" />
+                <span className="text-sm">Computer Agent</span>
+                <div className={`w-2 h-2 rounded-full ${
+                  computerAgentStatus.connected ? 'bg-green-500' : 'bg-red-500'
+                }`} />
+              </div>
+            </div>
+          </div>
+          <div className="text-sm text-gray-500">
+            {phoneAgentStatus.connected && computerAgentStatus.connected ? 
+              '🟢 系统正常' : 
+              phoneAgentStatus.connected || computerAgentStatus.connected ?
+              '🟡 部分在线' : 
+              '🔴 系统离线'
+            }
+          </div>
+        </div>
+      </div>
+
       {/* Top Controls */}
       <div className="mb-4 flex flex-col sm:flex-row justify-center gap-2 sm:gap-4">
         <Button
@@ -590,6 +799,12 @@ export default function Home() {
             Chat History
           </TabButton>
           <TabButton 
+            active={activeTab === 'agents'} 
+            onClick={() => setActiveTab('agents')}
+          >
+            Agents
+          </TabButton>
+          <TabButton 
             active={activeTab === 'logs'} 
             onClick={() => setActiveTab('logs')}
           >
@@ -601,7 +816,7 @@ export default function Home() {
       {/* Main Content */}
       <div className="flex flex-col lg:flex-row flex-1 gap-2 sm:gap-4">
         {/* Chat History Panel */}
-        <div className={`w-full lg:w-1/2 h-[calc(100vh-12rem)] lg:h-[calc(90vh-5rem)] ${
+        <div className={`w-full lg:w-1/3 h-[calc(100vh-12rem)] lg:h-[calc(90vh-5rem)] ${
           activeTab === 'chat' ? 'block' : 'hidden lg:block'
         }`}>
           <Card className="h-full">
@@ -620,6 +835,7 @@ export default function Home() {
                     className={`flex ${
                       message.role === 'assistant' ? 'bg-gray-50' : 
                       message.role === 'transcript' ? 'bg-blue-50' :
+                      message.role === 'system' && message.source === 'computer_agent' ? 'bg-purple-50' :
                       'bg-white'
                     } p-3 sm:p-4 rounded-lg animate-slide-in`}
                   >
@@ -631,6 +847,10 @@ export default function Home() {
                       ) : message.role === 'transcript' ? (
                         <div className="w-full h-full bg-blue-600 rounded-full flex items-center justify-center text-white text-xs sm:text-sm">
                           T
+                        </div>
+                      ) : message.role === 'system' && message.source === 'computer_agent' ? (
+                        <div className="w-full h-full bg-purple-600 rounded-full flex items-center justify-center text-white text-xs sm:text-sm">
+                          <Monitor className="w-3 h-3 sm:w-4 sm:h-4" />
                         </div>
                       ) : (
                         <div className="w-full h-full bg-gray-600 rounded-full flex items-center justify-center text-white text-xs sm:text-sm">
@@ -658,8 +878,68 @@ export default function Home() {
           </Card>
         </div>
 
+        {/* Agents Status Panel */}
+        <div className={`w-full lg:w-1/3 h-[calc(100vh-12rem)] lg:h-[calc(90vh-5rem)] ${
+          activeTab === 'agents' ? 'block' : 'hidden lg:block'
+        }`}>
+          <Card className="h-full overflow-hidden">
+            <CardHeader className="pb-2 hidden lg:block">
+              <CardTitle className="text-center text-base sm:text-lg">Agent Status</CardTitle>
+            </CardHeader>
+            <CardContent className="h-full lg:h-[calc(100%-3rem)] p-2 lg:p-3 overflow-y-auto">
+              <div className="space-y-4">
+                {/* Phone Agent Status */}
+                <AgentStatusCard
+                  title="Phone Agent"
+                  icon={<Phone className="w-5 h-5" />}
+                  status={phoneAgentStatus}
+                  details={{
+                    '模式': 'WebSocket',
+                    '端口': '3001'
+                  }}
+                />
+                
+                {/* Computer Agent Status */}
+                <ComputerAgentStatusCard status={computerAgentStatus} />
+                
+                {/* Connection Overview */}
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="flex items-center gap-2 text-base">
+                      <Wifi className="w-5 h-5" />
+                      Connection Overview
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm">Phone ↔ Frontend</span>
+                        <div className={`w-3 h-3 rounded-full ${
+                          phoneAgentStatus.connected ? 'bg-green-500' : 'bg-red-500'
+                        }`} />
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm">Phone ↔ Computer</span>
+                        <div className={`w-3 h-3 rounded-full ${
+                          computerAgentStatus.connected ? 'bg-green-500' : 'bg-red-500'
+                        }`} />
+                      </div>
+                      <div className="text-xs text-gray-500 pt-2 border-t">
+                        {phoneAgentStatus.connected && computerAgentStatus.connected ? 
+                          '🟢 系统运行正常' : 
+                          '🟡 部分组件离线'
+                        }
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
         {/* Logs Panel */}
-        <div className={`w-full lg:w-1/2 h-[calc(100vh-12rem)] lg:h-[calc(90vh-5rem)] ${
+        <div className={`w-full lg:w-1/3 h-[calc(100vh-12rem)] lg:h-[calc(90vh-5rem)] ${
           activeTab === 'logs' ? 'block' : 'hidden lg:block'
         }`}>
           <Card className="h-full overflow-hidden">
@@ -680,6 +960,8 @@ export default function Home() {
                     error: "text-red-400",
                     latency: "text-cyan-400",
                     llm: "text-green-400",
+                    agent: "text-purple-400",
+                    tool: "text-orange-400",
                     info: "text-gray-300"
                   };
 
@@ -687,7 +969,9 @@ export default function Home() {
                   const prefixColor = {
                     vad: "text-purple-400",
                     asr: "text-yellow-400",
-                    server: "text-blue-400"
+                    server: "text-blue-400",
+                    computer: "text-purple-400",
+                    phone: "text-blue-400"
                   };
 
                   let content = log.message;
