@@ -164,3 +164,13 @@ class MessageTypes:
     EXTRACT_DATA = "extract_data"
     TAKE_SCREENSHOT = "take_screenshot"
     GENERAL_TASK = "general_task"
+    
+    # Enhanced action types for Phase 2
+    CHECK_PAGE_STATUS = "check_page_status"
+    WAIT_FOR_ELEMENT = "wait_for_element"
+    EXTRACT_PAGE_CONTENT = "extract_page_content"
+    SMART_CLICK = "smart_click"
+    SCROLL_PAGE = "scroll_page"
+    HANDLE_ALERT = "handle_alert"
+    VERIFY_FORM = "verify_form"
+    ADVANCED_FILL_FORM = "advanced_fill_form"

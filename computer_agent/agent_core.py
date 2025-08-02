@@ -140,14 +140,28 @@ class ComputerAgent:
             # Route to appropriate action handler
             if action_type == MessageTypes.NAVIGATE:
                 result = await self._handle_navigate_action(message)
-            elif action_type == MessageTypes.FILL_FORM:
+            elif action_type == MessageTypes.FILL_FORM or action_type == MessageTypes.ADVANCED_FILL_FORM:
                 result = await self._handle_fill_form_action(message)
             elif action_type == MessageTypes.CLICK_ELEMENT:
                 result = await self._handle_click_action(message)
+            elif action_type == MessageTypes.SMART_CLICK:
+                result = await self._handle_smart_click_action(message)
             elif action_type == MessageTypes.EXTRACT_DATA:
                 result = await self._handle_extract_data_action(message)
+            elif action_type == MessageTypes.EXTRACT_PAGE_CONTENT:
+                result = await self._handle_extract_page_content_action(message)
             elif action_type == MessageTypes.TAKE_SCREENSHOT:
                 result = await self._handle_screenshot_action(message)
+            elif action_type == MessageTypes.CHECK_PAGE_STATUS:
+                result = await self._handle_check_page_status_action(message)
+            elif action_type == MessageTypes.WAIT_FOR_ELEMENT:
+                result = await self._handle_wait_for_element_action(message)
+            elif action_type == MessageTypes.SCROLL_PAGE:
+                result = await self._handle_scroll_page_action(message)
+            elif action_type == MessageTypes.HANDLE_ALERT:
+                result = await self._handle_alert_action(message)
+            elif action_type == MessageTypes.VERIFY_FORM:
+                result = await self._handle_verify_form_action(message)
             elif action_type == MessageTypes.GENERAL_TASK:
                 result = await self._handle_general_task_action(message)
             else:
@@ -222,6 +236,55 @@ class ComputerAgent:
             return {"success": False, "error": "Task description is required", "message": "缺少任务描述"}
         
         return await self.browser_controller.execute_general_task(task_description)
+    
+    async def _handle_smart_click_action(self, message: Message) -> Dict[str, Any]:
+        """Handle smart click action"""
+        element_description = message.data.get("element_description")
+        click_type = message.data.get("click_type", "single")
+        
+        if not element_description:
+            return {"success": False, "error": "Element description is required", "message": "缺少元素描述"}
+        
+        return await self.browser_controller.smart_click(element_description, click_type)
+    
+    async def _handle_extract_page_content_action(self, message: Message) -> Dict[str, Any]:
+        """Handle page content extraction action"""
+        content_type = message.data.get("content_type", "all")
+        return await self.browser_controller.extract_page_content(content_type)
+    
+    async def _handle_check_page_status_action(self, message: Message) -> Dict[str, Any]:
+        """Handle page status check action"""
+        return await self.browser_controller.check_page_status()
+    
+    async def _handle_wait_for_element_action(self, message: Message) -> Dict[str, Any]:
+        """Handle wait for element action"""
+        element_description = message.data.get("element_description")
+        timeout = message.data.get("timeout", 10000)
+        
+        if not element_description:
+            return {"success": False, "error": "Element description is required", "message": "缺少元素描述"}
+        
+        return await self.browser_controller.wait_for_element(element_description, timeout)
+    
+    async def _handle_scroll_page_action(self, message: Message) -> Dict[str, Any]:
+        """Handle page scroll action"""
+        direction = message.data.get("direction", "down")
+        amount = message.data.get("amount", "page")
+        return await self.browser_controller.scroll_page(direction, amount)
+    
+    async def _handle_alert_action(self, message: Message) -> Dict[str, Any]:
+        """Handle alert dialog action"""
+        action = message.data.get("action", "accept")
+        text_input = message.data.get("text_input")
+        return await self.browser_controller.handle_alert_dialog(action, text_input)
+    
+    async def _handle_verify_form_action(self, message: Message) -> Dict[str, Any]:
+        """Handle form verification action"""
+        form_data = message.data.get("form_data", {})
+        if not form_data:
+            return {"success": False, "error": "Form data is required", "message": "缺少表单数据"}
+        
+        return await self.browser_controller.verify_form_completion(form_data)
     
     async def _handle_heartbeat(self, message: Message) -> Optional[str]:
         """Handle heartbeat message"""

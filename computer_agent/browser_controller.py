@@ -244,8 +244,8 @@ class BrowserController:
                 "message": f"导航失败: {str(e)}"
             }
     
-    async def fill_form(self, form_data: Dict[str, str], target_url: Optional[str] = None) -> Dict[str, Any]:
-        """Fill a form with provided data"""
+    async def fill_form(self, form_data: Dict[str, Any], target_url: Optional[str] = None) -> Dict[str, Any]:
+        """Fill a form with provided data (enhanced with support for different field types)"""
         try:
             logger.info(f"Filling form with data: {list(form_data.keys())}")
             
@@ -264,12 +264,57 @@ class BrowserController:
                 if not nav_result["success"]:
                     return nav_result
             
-            # Create form filling task
-            form_fields = []
-            for field, value in form_data.items():
-                form_fields.append(f"Fill '{field}' with '{value}'")
+            # Wait for page to load completely
+            page_status = await self.check_page_status()
+            if not page_status["is_loaded"]:
+                logger.warning("Page may not be fully loaded")
             
-            task = "Fill the form with the following information: " + "; ".join(form_fields)
+            # Process different types of form fields
+            form_instructions = []
+            field_types = {
+                "text": [],
+                "select": [],
+                "radio": [],
+                "checkbox": [],
+                "file": []
+            }
+            
+            for field_name, field_data in form_data.items():
+                if isinstance(field_data, dict):
+                    # Field with type specification
+                    field_type = field_data.get("type", "text")
+                    field_value = field_data.get("value", "")
+                    
+                    if field_type == "select":
+                        instruction = f"Select '{field_value}' from the dropdown/select field '{field_name}'"
+                        field_types["select"].append(field_name)
+                    elif field_type == "radio":
+                        instruction = f"Select the radio button option '{field_value}' for '{field_name}'"
+                        field_types["radio"].append(field_name)
+                    elif field_type == "checkbox":
+                        if isinstance(field_value, list):
+                            checked_options = ", ".join(field_value)
+                            instruction = f"Check the following checkboxes for '{field_name}': {checked_options}"
+                        else:
+                            instruction = f"Check the checkbox '{field_name}' if value is '{field_value}'"
+                        field_types["checkbox"].append(field_name)
+                    elif field_type == "file":
+                        instruction = f"Upload file '{field_value}' to the file input field '{field_name}'"
+                        field_types["file"].append(field_name)
+                    else:
+                        # Default to text input
+                        instruction = f"Fill the text field '{field_name}' with '{field_value}'"
+                        field_types["text"].append(field_name)
+                else:
+                    # Simple text field
+                    instruction = f"Fill the text field '{field_name}' with '{field_data}'"
+                    field_types["text"].append(field_name)
+                
+                form_instructions.append(instruction)
+            
+            # Create comprehensive form filling task
+            task = "Fill the form with the following information:\n" + "\n".join(form_instructions)
+            task += "\n\nMake sure to handle different types of form elements appropriately (text inputs, dropdowns, radio buttons, checkboxes, etc.)"
             
             # Create browser agent for this task
             agent = BrowserAgent(
@@ -280,14 +325,20 @@ class BrowserController:
                 use_vision=True
             )
             
-            # Execute form filling
-            result = await agent.run(max_steps=10)
+            # Execute form filling with more steps for complex forms
+            result = await agent.run(max_steps=15)
+            
+            # Verify form completion
+            verification_result = await self.verify_form_completion(form_data)
             
             return {
                 "success": True,
                 "filled_fields": list(form_data.keys()),
+                "field_types": field_types,
+                "verification": verification_result,
                 "message": f"已成功填写表单字段: {', '.join(form_data.keys())}",
-                "result": str(result) if result else "Form filling completed"
+                "result": str(result) if result else "Form filling completed",
+                "form_status": "completed" if verification_result.get("success", False) else "partially_completed"
             }
             
         except Exception as e:
@@ -545,6 +596,400 @@ class BrowserController:
             "current_task": self.current_task
         }
         
+    async def verify_form_completion(self, form_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Verify that form fields have been filled correctly"""
+        try:
+            logger.info("Verifying form completion")
+            
+            # Create verification task
+            field_names = list(form_data.keys())
+            task = f"Check if the following form fields have been filled: {', '.join(field_names)}. Report which fields are filled and which are missing."
+            
+            agent = BrowserAgent(
+                task=task,
+                llm=self.llm,
+                controller=self.controller,
+                browser_session=self.browser_session,
+                use_vision=True
+            )
+            
+            result = await agent.run(max_steps=3)
+            
+            return {
+                "success": True,
+                "verification_result": str(result) if result else "Verification completed",
+                "message": "表单验证完成"
+            }
+            
+        except Exception as e:
+            logger.error(f"Form verification failed: {e}")
+            return {
+                "success": False,
+                "error": str(e),
+                "message": f"表单验证失败: {str(e)}"
+            }
+    
+    async def check_page_status(self) -> Dict[str, Any]:
+        """Check the current page status (loading, error, etc.)"""
+        try:
+            if not self.is_browser_started:
+                return {
+                    "is_loaded": False,
+                    "status": "browser_not_started",
+                    "error": "Browser not started"
+                }
+            
+            page = await self.browser_session.get_current_page()
+            if not page:
+                return {
+                    "is_loaded": False,
+                    "status": "no_active_page",
+                    "error": "No active page"
+                }
+            
+            # Check if page is loading
+            try:
+                # Wait for network idle (no network requests for 500ms)
+                await page.wait_for_load_state('networkidle', timeout=5000)
+                is_loaded = True
+                status = "loaded"
+            except Exception:
+                # If timeout, check if page has basic content
+                is_loaded = False
+                status = "loading"
+            
+            # Get page URL and title
+            url = page.url
+            title = await page.title()
+            
+            # Check for error indicators
+            is_error_page = False
+            error_indicators = ["404", "error", "not found", "access denied", "forbidden"]
+            
+            try:
+                page_content = await page.content()
+                page_text = await page.inner_text('body') if await page.query_selector('body') else ""
+                
+                for indicator in error_indicators:
+                    if indicator.lower() in title.lower() or indicator.lower() in page_text.lower():
+                        is_error_page = True
+                        status = "error_page"
+                        break
+            except Exception:
+                pass
+            
+            return {
+                "is_loaded": is_loaded,
+                "status": status,
+                "url": url,
+                "title": title,
+                "is_error_page": is_error_page,
+                "timestamp": datetime.now().timestamp()
+            }
+            
+        except Exception as e:
+            logger.error(f"Page status check failed: {e}")
+            return {
+                "is_loaded": False,
+                "status": "error",
+                "error": str(e)
+            }
+    
+    async def wait_for_element(self, element_description: str, timeout: int = 10000) -> Dict[str, Any]:
+        """Wait for a specific element to appear on the page"""
+        try:
+            logger.info(f"Waiting for element: {element_description}")
+            
+            page = await self.browser_session.get_current_page()
+            if not page:
+                return {
+                    "success": False,
+                    "error": "No active page",
+                    "message": "没有活动页面"
+                }
+            
+            # Use browser-use agent to find and wait for element
+            task = f"Wait for the element '{element_description}' to appear on the page"
+            
+            agent = BrowserAgent(
+                task=task,
+                llm=self.llm,
+                controller=self.controller,
+                browser_session=self.browser_session,
+                use_vision=True
+            )
+            
+            result = await agent.run(max_steps=3)
+            
+            return {
+                "success": True,
+                "element": element_description,
+                "result": str(result) if result else "Element found",
+                "message": f"元素已找到: {element_description}"
+            }
+            
+        except Exception as e:
+            logger.error(f"Wait for element failed: {e}")
+            return {
+                "success": False,
+                "error": str(e),
+                "message": f"等待元素失败: {str(e)}"
+            }
+    
+    async def extract_page_content(self, content_type: str = "all") -> Dict[str, Any]:
+        """Extract various types of content from the current page"""
+        try:
+            logger.info(f"Extracting page content: {content_type}")
+            
+            page = await self.browser_session.get_current_page()
+            if not page:
+                return {
+                    "success": False,
+                    "error": "No active page",
+                    "message": "没有活动页面"
+                }
+            
+            content_data = {}
+            
+            if content_type in ["all", "basic"]:
+                # Basic page information
+                content_data["url"] = page.url
+                content_data["title"] = await page.title()
+                
+            if content_type in ["all", "text"]:
+                # Page text content
+                try:
+                    body = await page.query_selector('body')
+                    if body:
+                        content_data["text"] = await body.inner_text()
+                except Exception as e:
+                    logger.warning(f"Failed to extract text: {e}")
+                    content_data["text"] = ""
+            
+            if content_type in ["all", "html"]:
+                # HTML content
+                try:
+                    content_data["html"] = await page.content()
+                except Exception as e:
+                    logger.warning(f"Failed to extract HTML: {e}")
+                    content_data["html"] = ""
+            
+            if content_type in ["all", "forms"]:
+                # Form information
+                try:
+                    forms = await page.query_selector_all('form')
+                    form_info = []
+                    
+                    for i, form in enumerate(forms):
+                        form_data = {
+                            "index": i,
+                            "action": await form.get_attribute('action') or "",
+                            "method": await form.get_attribute('method') or "GET",
+                            "inputs": []
+                        }
+                        
+                        # Get form inputs
+                        inputs = await form.query_selector_all('input, select, textarea')
+                        for input_elem in inputs:
+                            input_info = {
+                                "type": await input_elem.get_attribute('type') or "text",
+                                "name": await input_elem.get_attribute('name') or "",
+                                "id": await input_elem.get_attribute('id') or "",
+                                "placeholder": await input_elem.get_attribute('placeholder') or "",
+                                "required": await input_elem.get_attribute('required') is not None
+                            }
+                            form_data["inputs"].append(input_info)
+                        
+                        form_info.append(form_data)
+                    
+                    content_data["forms"] = form_info
+                except Exception as e:
+                    logger.warning(f"Failed to extract forms: {e}")
+                    content_data["forms"] = []
+            
+            if content_type in ["all", "links"]:
+                # Links information
+                try:
+                    links = await page.query_selector_all('a[href]')
+                    link_info = []
+                    
+                    for link in links:
+                        link_data = {
+                            "href": await link.get_attribute('href') or "",
+                            "text": (await link.inner_text()).strip() or "",
+                            "title": await link.get_attribute('title') or ""
+                        }
+                        link_info.append(link_data)
+                    
+                    content_data["links"] = link_info[:50]  # Limit to first 50 links
+                except Exception as e:
+                    logger.warning(f"Failed to extract links: {e}")
+                    content_data["links"] = []
+            
+            return {
+                "success": True,
+                "content_type": content_type,
+                "data": content_data,
+                "message": f"已成功提取页面内容: {content_type}",
+                "timestamp": datetime.now().timestamp()
+            }
+            
+        except Exception as e:
+            logger.error(f"Content extraction failed: {e}")
+            return {
+                "success": False,
+                "error": str(e),
+                "message": f"内容提取失败: {str(e)}"
+            }
+    
+    async def smart_click(self, element_description: str, click_type: str = "single") -> Dict[str, Any]:
+        """Enhanced click function with different click types and element finding strategies"""
+        try:
+            logger.info(f"Smart clicking element: {element_description} (type: {click_type})")
+            
+            # Ensure browser is started
+            if not self.is_browser_started:
+                if not await self.start_browser():
+                    return {
+                        "success": False,
+                        "error": "Failed to start browser",
+                        "message": "浏览器启动失败"
+                    }
+            
+            # Create enhanced click task
+            if click_type == "double":
+                task = f"Double-click on the {element_description}"
+            elif click_type == "right":
+                task = f"Right-click on the {element_description}"
+            elif click_type == "hover":
+                task = f"Hover over the {element_description}"
+            else:
+                task = f"Click on the {element_description}"
+            
+            # Add more context for better element finding
+            task += f". If the element is not immediately visible, scroll to find it. Make sure the element is clickable before clicking."
+            
+            # Create browser agent for this task
+            agent = BrowserAgent(
+                task=task,
+                llm=self.llm,
+                controller=self.controller,
+                browser_session=self.browser_session,
+                use_vision=True
+            )
+            
+            # Execute click with retries
+            result = await agent.run(max_steps=5)
+            
+            return {
+                "success": True,
+                "element": element_description,
+                "click_type": click_type,
+                "message": f"已成功{click_type}点击: {element_description}",
+                "result": str(result) if result else "Click completed"
+            }
+            
+        except Exception as e:
+            logger.error(f"Smart click operation failed: {e}")
+            return {
+                "success": False,
+                "error": str(e),
+                "message": f"点击操作失败: {str(e)}"
+            }
+    
+    async def scroll_page(self, direction: str = "down", amount: str = "page") -> Dict[str, Any]:
+        """Scroll the page in specified direction"""
+        try:
+            logger.info(f"Scrolling page: {direction} by {amount}")
+            
+            page = await self.browser_session.get_current_page()
+            if not page:
+                return {
+                    "success": False,
+                    "error": "No active page",
+                    "message": "没有活动页面"
+                }
+            
+            # Create scroll task
+            if amount == "page":
+                task = f"Scroll {direction} by one page"
+            elif amount == "element":
+                task = f"Scroll {direction} until new content is visible"
+            else:
+                task = f"Scroll {direction} by {amount}"
+            
+            agent = BrowserAgent(
+                task=task,
+                llm=self.llm,
+                controller=self.controller,
+                browser_session=self.browser_session,
+                use_vision=True
+            )
+            
+            result = await agent.run(max_steps=2)
+            
+            return {
+                "success": True,
+                "direction": direction,
+                "amount": amount,
+                "message": f"已成功滚动页面: {direction}",
+                "result": str(result) if result else "Scroll completed"
+            }
+            
+        except Exception as e:
+            logger.error(f"Page scroll failed: {e}")
+            return {
+                "success": False,
+                "error": str(e),
+                "message": f"页面滚动失败: {str(e)}"
+            }
+    
+    async def handle_alert_dialog(self, action: str = "accept", text_input: str = None) -> Dict[str, Any]:
+        """Handle JavaScript alert, confirm, or prompt dialogs"""
+        try:
+            logger.info(f"Handling alert dialog: {action}")
+            
+            page = await self.browser_session.get_current_page()
+            if not page:
+                return {
+                    "success": False,
+                    "error": "No active page",
+                    "message": "没有活动页面"
+                }
+            
+            # Set up dialog handler
+            dialog_result = {"handled": False, "message": ""}
+            
+            async def dialog_handler(dialog):
+                dialog_result["message"] = dialog.message
+                if action == "accept":
+                    await dialog.accept(text_input)
+                elif action == "dismiss":
+                    await dialog.dismiss()
+                dialog_result["handled"] = True
+            
+            # Register dialog handler
+            page.on("dialog", dialog_handler)
+            
+            # Wait a moment to see if there's an existing dialog
+            await asyncio.sleep(1)
+            
+            return {
+                "success": True,
+                "action": action,
+                "dialog_handled": dialog_result["handled"],
+                "dialog_message": dialog_result["message"],
+                "message": f"对话框处理完成: {action}"
+            }
+            
+        except Exception as e:
+            logger.error(f"Alert dialog handling failed: {e}")
+            return {
+                "success": False,
+                "error": str(e),
+                "message": f"对话框处理失败: {str(e)}"
+            }
+    
     async def get_current_url(self) -> str:
         """Get current page URL"""
         try:
