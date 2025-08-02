@@ -7,6 +7,7 @@ const { preprocessSentence } = require('./utils/textProcessor');
 const VoiceActivityDetector = require('./utils/vad');
 const SpeechToTextService = require('./utils/speechToText');
 const { LLMProviderFactory } = require('./utils/providers/llmProviders');
+const ComputerAgentConnection = require('./utils/computerAgentConnection');
 const fs = require('fs');
 const path = require('path');
 const ffmpeg = require('fluent-ffmpeg');
@@ -68,6 +69,12 @@ class ConnectionHandler {
     // VAD processing state
     this.isProcessingSTT = false;
     this.pendingAudioBuffer = Buffer.alloc(0);
+
+    // Computer Agent connection (shared across all connections)
+    if (!ConnectionHandler.computerAgentConnection) {
+      ConnectionHandler.computerAgentConnection = new ComputerAgentConnection(3002);
+    }
+    this.computerAgent = ConnectionHandler.computerAgentConnection;
 
     this.setupWebSocketHandlers();
     
@@ -359,9 +366,12 @@ class ConnectionHandler {
       // Keep only the last 20 messages for context
       const recentHistory = this.messageHistory.slice(-20);
       let messages = [
-        { role: 'system', content: config.SYSTEM_PROMPT },
+        { role: 'system', content: this.getSystemPromptWithComputerAgent() },
         ...recentHistory.map(({ role, content }) => ({ role, content }))
       ];
+
+      // Add Computer Agent tools to the LLM call
+      const tools = this.getComputerAgentTools();
 
       // If we have a latest image, include it in the messages
       if (this.latestImage) {
@@ -400,10 +410,12 @@ class ConnectionHandler {
 
       let accumulatedContent = '';  // Track all content received so far
 
-      // Use LLM provider for chat completion
+      // Use LLM provider for chat completion with tools
       const providerResult = await this.llmProvider.createChatCompletion(messages, {
         max_tokens: config.VISION_MAX_TOKENS,
-        cancelToken: this.currentLLMRequest.token
+        cancelToken: this.currentLLMRequest.token,
+        tools: tools,
+        tool_choice: 'auto'
       });
 
       if (!providerResult.success) {
@@ -428,6 +440,14 @@ class ConnectionHandler {
 
             try {
               const jsonData = JSON.parse(trimmedLine.replace('data: ', ''));
+              
+              // Handle tool calls
+              const toolCalls = jsonData.choices[0]?.delta?.tool_calls;
+              if (toolCalls && toolCalls.length > 0) {
+                await this.handleToolCalls(toolCalls);
+                continue;
+              }
+
               const content = jsonData.choices[0]?.delta?.content || '';
               if (!content) continue;
 
@@ -1018,6 +1038,186 @@ class ConnectionHandler {
 
     // Update last synced state
     this.lastSyncedHistory = JSON.parse(JSON.stringify(currentHistory));
+  }
+
+  /**
+   * Get system prompt enhanced with Computer Agent information
+   */
+  getSystemPromptWithComputerAgent() {
+    const computerAgentStatus = this.computerAgent.getStatus();
+    const basePrompt = config.SYSTEM_PROMPT;
+    
+    const computerAgentInfo = `
+
+你现在与一个电脑智能体协同工作。电脑智能体可以帮你操作浏览器完成各种任务。
+
+电脑智能体状态: ${computerAgentStatus.connected ? '已连接' : '未连接'}
+
+当用户需要网页操作时，你可以使用以下工具：
+- send_message_to_computer_agent: 发送指令给电脑智能体
+
+请根据用户需求，在适当时机调用电脑智能体来协助完成任务。`;
+
+    return basePrompt + computerAgentInfo;
+  }
+
+  /**
+   * Get Computer Agent tools definition for LLM
+   */
+  getComputerAgentTools() {
+    return [
+      {
+        type: "function",
+        function: {
+          name: "send_message_to_computer_agent",
+          description: "向电脑智能体发送操作指令，用于网页自动化任务",
+          parameters: {
+            type: "object",
+            properties: {
+              action: {
+                type: "string",
+                enum: ["navigate", "fill_form", "click_element", "extract_data", "take_screenshot", "general_task"],
+                description: "要执行的操作类型"
+              },
+              data: {
+                type: "object",
+                description: "操作相关的数据",
+                properties: {
+                  url: {
+                    type: "string",
+                    description: "导航目标URL（当action为navigate时）"
+                  },
+                  form_data: {
+                    type: "object",
+                    description: "表单数据（当action为fill_form时）"
+                  },
+                  target_url: {
+                    type: "string",
+                    description: "目标页面URL（可选）"
+                  },
+                  element_description: {
+                    type: "string",
+                    description: "要点击的元素描述（当action为click_element时）"
+                  },
+                  data_description: {
+                    type: "string",
+                    description: "要提取的数据描述（当action为extract_data时）"
+                  },
+                  task: {
+                    type: "string",
+                    description: "通用任务描述（当action为general_task时）"
+                  }
+                }
+              }
+            },
+            required: ["action", "data"]
+          }
+        }
+      }
+    ];
+  }
+
+  /**
+   * Handle Computer Agent tool call
+   */
+  async handleComputerAgentToolCall(toolCall) {
+    try {
+      const args = JSON.parse(toolCall.function.arguments);
+      const { action, data } = args;
+      
+      console.log(`Executing Computer Agent action: ${action}`);
+      
+      let result;
+      switch (action) {
+        case 'navigate':
+          result = await this.computerAgent.navigate(data.url);
+          break;
+        case 'fill_form':
+          result = await this.computerAgent.fillForm(data.form_data, data.target_url);
+          break;
+        case 'click_element':
+          result = await this.computerAgent.clickElement(data.element_description);
+          break;
+        case 'extract_data':
+          result = await this.computerAgent.extractData(data.data_description);
+          break;
+        case 'take_screenshot':
+          result = await this.computerAgent.takeScreenshot();
+          break;
+        case 'general_task':
+          result = await this.computerAgent.executeTask(data.task);
+          break;
+        default:
+          result = {
+            success: false,
+            error: `Unknown action: ${action}`
+          };
+      }
+
+      // Add Computer Agent result to message history
+      const resultMessage = `[FROM_COMPUTER_AGENT] ${result.success ? result.message : 'Error: ' + result.error}`;
+      this.addComputerAgentMessage(resultMessage);
+
+      return result;
+    } catch (error) {
+      console.error('Computer Agent tool call error:', error);
+      const errorMessage = `[FROM_COMPUTER_AGENT] Error: ${error.message}`;
+      this.addComputerAgentMessage(errorMessage);
+      
+      return {
+        success: false,
+        error: error.message
+      };
+    }
+  }
+
+  /**
+   * Add Computer Agent message to history
+   */
+  addComputerAgentMessage(message) {
+    this.messageHistory.push({
+      role: 'system',
+      content: message,
+      messageId: this.generateMessageId(),
+      source: 'computer_agent'
+    });
+    this.syncChatHistory();
+  }
+
+  /**
+   * Handle tool calls from LLM
+   */
+  async handleToolCalls(toolCalls) {
+    for (const toolCall of toolCalls) {
+      if (toolCall.function?.name === 'send_message_to_computer_agent') {
+        try {
+          const args = JSON.parse(toolCall.function.arguments);
+          
+          // Notify frontend about tool call
+          this.ws.send(JSON.stringify({
+            type: 'tool_call',
+            tool: 'computer_agent',
+            action: args.action,
+            messageId: this.currentMessageId
+          }));
+
+          const result = await this.handleComputerAgentToolCall(toolCall);
+          
+          // Notify frontend about tool result
+          this.ws.send(JSON.stringify({
+            type: 'tool_result',
+            tool: 'computer_agent',
+            success: result.success,
+            message: result.message || result.error,
+            messageId: this.currentMessageId
+          }));
+
+        } catch (error) {
+          console.error('Error handling tool call:', error);
+          this.addComputerAgentMessage(`[FROM_COMPUTER_AGENT] Error: ${error.message}`);
+        }
+      }
+    }
   }
 }
 

@@ -6,7 +6,7 @@
     "test": "mocha tests/*.js --timeout 120000",
     "test:providers": "mocha tests/provider-tests.js --timeout 120000",
     "test:asr": "mocha tests/test-asr-providers.js --timeout 120000",
-    "test:llm": "mocha tests/test-llm-providers.js --timeout 120000", 
+    "test:llm": "mocha tests/test-llm-providers.js --timeout 120000",
     "test:tts": "mocha tests/test-tts-providers.js --timeout 120000",
     "start": "node server.js"
   },
@@ -23,6 +23,7 @@
     "franc": "^6.2.0",
     "node-wav": "^0.0.2",
     "onnxruntime-node": "^1.22.0-rev",
+    "uuid": "^11.1.0",
     "wav": "^1.0.2",
     "ws": "^8.18.0"
   },
