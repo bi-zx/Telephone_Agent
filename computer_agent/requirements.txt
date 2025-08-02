@@ -1,0 +1,9 @@
+browser-use
+websockets
+asyncio
+python-dotenv
+playwright
+openai
+uuid
+pydantic
+aiofiles
