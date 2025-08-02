@@ -26,6 +26,8 @@ class CLIInterface:
             'extract': self._extract_data,
             'screenshot': self._take_screenshot,
             'task': self._execute_task,
+            'interactive': self._interactive_tasks,
+            'continuous': self._interactive_tasks,  # Alias for interactive
             'history': self._show_history,
             'clear': self._clear_screen,
             'restart': self._restart_browser,
@@ -125,6 +127,10 @@ class CLIInterface:
   
   task <description>     - Execute a general browser task
                           Example: task "Search for Python tutorials on Google"
+  
+  interactive            - Start interactive/continuous task mode
+  continuous             - (Same as interactive) Keep browser alive for multiple tasks
+                          Example: interactive
 
 🔧 Browser Management:
   url                    - Show current page URL
@@ -285,6 +291,100 @@ class CLIInterface:
                 print(f"❌ Task failed: {result.get('error', 'Unknown error')}")
         except Exception as e:
             print(f"❌ Task execution error: {e}")
+    
+    async def _interactive_tasks(self, args: str):
+        """Start interactive/continuous task mode"""
+        print("🚀 Starting Interactive Task Mode")
+        print("=" * 60)
+        print("🔄 Browser will stay alive for multiple tasks")
+        print("💡 Type tasks continuously, or 'back' to return to main menu")
+        print("=" * 60)
+        
+        # Start browser with keep_alive=True
+        print("🌐 Starting persistent browser session...")
+        if not await self.agent.browser_controller.start_browser(keep_alive=True):
+            print("❌ Failed to start persistent browser session")
+            return
+        
+        print("✅ Persistent browser session started")
+        
+        # Initialize with first task if provided
+        current_agent = None
+        if args.strip():
+            first_task = args.strip().strip('"\'')
+            print(f"\n🎯 Executing initial task: {first_task}")
+            print("⏳ This may take a while...")
+            
+            try:
+                result = await self.agent.browser_controller.execute_continuous_task(first_task)
+                current_agent = result.get('agent')
+                
+                if result['success']:
+                    success_indicator = "✅" if result.get('is_successful', True) else "⚠️"
+                    print(f"{success_indicator} Initial task completed!")
+                    print(f"💬 Message: {result.get('message', '')}")
+                else:
+                    print(f"❌ Initial task failed: {result.get('error', 'Unknown error')}")
+            except Exception as e:
+                print(f"❌ Initial task error: {e}")
+        
+        # Interactive loop
+        task_count = 1 if args.strip() else 0
+        
+        while True:
+            try:
+                # Get next task
+                next_task = await self._get_user_input_interactive(f"Task #{task_count + 1}")
+                
+                if not next_task.strip():
+                    continue
+                
+                # Check for exit commands
+                if next_task.lower() in ['back', 'exit', 'quit', 'stop']:
+                    print("🔙 Returning to main menu...")
+                    break
+                
+                task_count += 1
+                print(f"\n🎯 Executing task #{task_count}: {next_task}")
+                print("⏳ This may take a while...")
+                
+                try:
+                    result = await self.agent.browser_controller.execute_continuous_task(
+                        next_task, current_agent
+                    )
+                    current_agent = result.get('agent')
+                    
+                    if result['success']:
+                        success_indicator = "✅" if result.get('is_successful', True) else "⚠️"
+                        print(f"{success_indicator} Task #{task_count} completed!")
+                        print(f"💬 Message: {result.get('message', '')}")
+                        
+                        if not result.get('is_successful', True):
+                            print("💡 Task may not have completed successfully. You can try again or continue with next task.")
+                    else:
+                        print(f"❌ Task #{task_count} failed: {result.get('error', 'Unknown error')}")
+                        print("💡 You can try again or continue with next task.")
+                        
+                except Exception as e:
+                    print(f"❌ Task #{task_count} error: {e}")
+                    logger.error(f"Interactive task error: {e}")
+                
+            except KeyboardInterrupt:
+                print("\n🛑 Interactive mode interrupted")
+                break
+            except Exception as e:
+                print(f"❌ Interactive mode error: {e}")
+                logger.error(f"Interactive mode error: {e}")
+        
+        print("\n📊 Interactive Session Summary:")
+        print(f"   Total tasks executed: {task_count}")
+        print("   Browser session remains active for other commands")
+        print("   Use 'restart' to close and restart browser if needed")
+    
+    async def _get_user_input_interactive(self, prompt: str) -> str:
+        """Get user input for interactive mode"""
+        loop = asyncio.get_event_loop()
+        return await loop.run_in_executor(None, input, f"\n🤖 {prompt} (or 'back' to exit) > ")
     
     async def _show_history(self, args: str):
         """Show message history"""

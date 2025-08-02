@@ -15,6 +15,7 @@ try:
     from browser_use.browser import BrowserSession
     from browser_use.controller.service import Controller
     from browser_use.llm.openai.chat import ChatOpenAI
+    from browser_use.browser.types import async_playwright
 except ImportError as e:
     logging.error(f"Failed to import browser-use: {e}")
     logging.error("Please install browser-use: pip install browser-use")
@@ -36,6 +37,10 @@ class BrowserController:
         self.browser_agent = None
         self.current_task = None
         self.is_browser_started = False
+        self.playwright = None
+        self.browser = None
+        self.context = None
+        self.keep_alive = False
         self._initialize_components()
         
     def _initialize_components(self):
@@ -54,6 +59,67 @@ class BrowserController:
             # Initialize controller
             self.controller = Controller()
             
+            logger.info("Browser components initialized successfully")
+            
+        except Exception as e:
+            logger.error(f"Failed to initialize browser components: {e}")
+            raise
+    
+    async def start_browser(self, keep_alive: bool = True) -> bool:
+        """Start the browser session"""
+        try:
+            if self.is_browser_started:
+                logger.info("Browser session already started")
+                return True
+            
+            self.keep_alive = keep_alive
+            
+            if keep_alive:
+                return await self._start_persistent_browser()
+            else:
+                return await self._start_single_use_browser()
+                
+        except Exception as e:
+            logger.error(f"Failed to start browser: {e}")
+            return False
+    
+    async def _start_persistent_browser(self) -> bool:
+        """Start a persistent browser session for multiple tasks"""
+        try:
+            # Initialize playwright
+            self.playwright = async_playwright()
+            playwright_instance = await self.playwright.start()
+            
+            # Launch browser
+            self.browser = await playwright_instance.chromium.launch(
+                headless=config.BROWSER_HEADLESS,
+            )
+            
+            # Create context
+            self.context = await self.browser.new_context(
+                viewport={
+                    'width': config.BROWSER_VIEWPORT_WIDTH,
+                    'height': config.BROWSER_VIEWPORT_HEIGHT
+                },
+                ignore_https_errors=True,
+            )
+            
+            # Create browser session
+            self.browser_session = BrowserSession(
+                browser_context=self.context,
+            )
+            
+            self.is_browser_started = True
+            logger.info("Persistent browser session started successfully")
+            return True
+            
+        except Exception as e:
+            logger.error(f"Failed to start persistent browser: {e}")
+            return False
+    
+    async def _start_single_use_browser(self) -> bool:
+        """Start a single-use browser session"""
+        try:
             # Initialize browser session
             self.browser_session = BrowserSession(
                 headless=config.BROWSER_HEADLESS,
@@ -63,28 +129,14 @@ class BrowserController:
                 }
             )
             
-            logger.info("Browser components initialized successfully")
+            # Force browser session to start by creating a page
+            await self._ensure_browser_started()
+            self.is_browser_started = True
+            logger.info("Browser session started successfully")
+            return True
             
         except Exception as e:
-            logger.error(f"Failed to initialize browser components: {e}")
-            raise
-    
-    async def start_browser(self) -> bool:
-        """Start the browser session"""
-        try:
-            if self.is_browser_started:
-                logger.info("Browser session already started")
-                return True
-                
-            if self.browser_session:
-                # Force browser session to start by creating a page
-                await self._ensure_browser_started()
-                self.is_browser_started = True
-                logger.info("Browser session started successfully")
-                return True
-            return False
-        except Exception as e:
-            logger.error(f"Failed to start browser: {e}")
+            logger.error(f"Failed to start single-use browser: {e}")
             return False
     
     async def _ensure_browser_started(self):
@@ -96,7 +148,6 @@ class BrowserController:
                 llm=self.llm,
                 controller=self.controller,
                 browser_session=self.browser_session,
-                use_vision=False
             )
             # Initialize browser session
             await temp_agent._setup_browser()
@@ -107,10 +158,27 @@ class BrowserController:
     async def stop_browser(self):
         """Stop the browser session"""
         try:
-            if self.browser_session and self.is_browser_started:
-                await self.browser_session.close()
+            if self.is_browser_started:
+                if self.keep_alive and self.context:
+                    # Close persistent browser components
+                    await self.context.close()
+                    if self.browser:
+                        await self.browser.close()
+                    if self.playwright:
+                        await self.playwright.stop()
+                    logger.info("Persistent browser session closed")
+                elif self.browser_session:
+                    # Close single-use browser session
+                    await self.browser_session.close()
+                    logger.info("Browser session closed")
+                
                 self.is_browser_started = False
-                logger.info("Browser session closed")
+                self.browser_session = None
+                self.context = None
+                self.browser = None
+                self.playwright = None
+                self.keep_alive = False
+                
         except Exception as e:
             logger.error(f"Error closing browser: {e}")
             
@@ -392,7 +460,8 @@ class BrowserController:
                 "success": True,
                 "task": task_description,
                 "result": str(result) if result else "Task completed",
-                "message": f"已完成任务: {task_description}"
+                "message": f"已完成任务: {task_description}",
+                "is_successful": result.is_successful if result else True
             }
             
         except Exception as e:
@@ -400,7 +469,57 @@ class BrowserController:
             return {
                 "success": False,
                 "error": str(e),
-                "message": f"任务执行失败: {str(e)}"
+                "message": f"任务执行失败: {str(e)}",
+                "is_successful": False
+            }
+    
+    async def execute_continuous_task(self, task_description: str, agent: Optional[BrowserAgent] = None) -> Dict[str, Any]:
+        """Execute a task using an existing agent for continuous workflow"""
+        try:
+            logger.info(f"Executing continuous task: {task_description}")
+            
+            # Ensure browser is started
+            if not self.is_browser_started:
+                if not await self.start_browser(keep_alive=True):
+                    return {
+                        "success": False,
+                        "error": "Failed to start browser",
+                        "message": "浏览器启动失败"
+                    }
+            
+            # Create new agent if not provided
+            if agent is None:
+                agent = BrowserAgent(
+                    task=task_description,
+                    llm=self.llm,
+                    controller=self.controller,
+                    browser_session=self.browser_session,
+                    use_vision=True,
+                )
+            else:
+                # Add new task to existing agent
+                agent.add_new_task(task_description)
+            
+            # Execute the task
+            result = await agent.run(max_steps=15)
+            
+            return {
+                "success": True,
+                "task": task_description,
+                "result": str(result) if result else "Task completed",
+                "message": f"已完成任务: {task_description}",
+                "is_successful": result.is_successful if result else True,
+                "agent": agent  # Return agent for reuse
+            }
+            
+        except Exception as e:
+            logger.error(f"Continuous task execution failed: {e}")
+            return {
+                "success": False,
+                "error": str(e),
+                "message": f"任务执行失败: {str(e)}",
+                "is_successful": False,
+                "agent": agent
             }
     
     def _is_domain_allowed(self, url: str) -> bool:
