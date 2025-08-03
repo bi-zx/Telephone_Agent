@@ -75,8 +75,16 @@ class ConnectionHandler {
       ConnectionHandler.computerAgentConnection = new ComputerAgentConnection(3002);
     }
     this.computerAgent = ConnectionHandler.computerAgentConnection;
+    
+    // Set status callback to notify frontend of Computer Agent status changes
+    this.computerAgent.setStatusCallback((status) => {
+      this.notifyComputerAgentStatus(status);
+    });
 
     this.setupWebSocketHandlers();
+
+    // Send initial Computer Agent status
+    this.notifyComputerAgentStatus(this.computerAgent.getStatus());
 
     // Start periodic cleanup of temp files
     this.cleanupInterval = setInterval(() => {
@@ -425,6 +433,7 @@ class ConnectionHandler {
       const response = providerResult.response;
 
       let buffer = ''; // Add this buffer to store incomplete lines
+      let collectedToolCalls = []; // Collect tool calls during streaming
 
       response.data.on('data', async chunk => {
         try {
@@ -439,16 +448,48 @@ class ConnectionHandler {
             if (!trimmedLine.startsWith('data: ')) continue;
 
             try {
-              const jsonData = JSON.parse(trimmedLine.replace('data: ', ''));
+              const dataString = trimmedLine.replace('data: ', '');
 
-              // Handle tool calls
-              const toolCalls = jsonData.choices[0]?.delta?.tool_calls;
+              // Skip if data is empty or just whitespace
+              if (!dataString || !dataString.trim()) continue;
+
+              const jsonData = JSON.parse(dataString);
+
+              // Collect tool calls but don't process them yet
+              const toolCalls = jsonData.choices?.[0]?.delta?.tool_calls;
               if (toolCalls && toolCalls.length > 0) {
-                await this.handleToolCalls(toolCalls);
+                console.log('Collecting tool call chunk:', JSON.stringify(toolCalls, null, 2));
+
+                // Merge tool calls by index
+                for (const toolCall of toolCalls) {
+                  const index = toolCall.index || 0;
+
+                  if (!collectedToolCalls[index]) {
+                    collectedToolCalls[index] = {
+                      id: toolCall.id || null,
+                      type: toolCall.type || 'function',
+                      function: {
+                        name: '',
+                        arguments: ''
+                      }
+                    };
+                  }
+
+                  // Accumulate function name and arguments
+                  if (toolCall.function?.name) {
+                    collectedToolCalls[index].function.name += toolCall.function.name;
+                  }
+                  if (toolCall.function?.arguments) {
+                    collectedToolCalls[index].function.arguments += toolCall.function.arguments;
+                  }
+                  if (toolCall.id) {
+                    collectedToolCalls[index].id = toolCall.id;
+                  }
+                }
                 continue;
               }
 
-              const content = jsonData.choices[0]?.delta?.content || '';
+              const content = jsonData.choices?.[0]?.delta?.content || '';
               if (!content) continue;
 
               if (!hasReceivedFirstToken) {
@@ -504,11 +545,19 @@ class ConnectionHandler {
           if (buffer) {
             const trimmedLine = buffer.trim();
             if (trimmedLine && trimmedLine !== '[DONE]' && trimmedLine.startsWith('data: ')) {
-              const jsonData = JSON.parse(trimmedLine.replace('data: ', ''));
-              const content = jsonData.choices[0]?.delta?.content || '';
-              if (content) {
-                currentSentence += content;
-                accumulatedContent += content;
+              try {
+                const dataString = trimmedLine.replace('data: ', '');
+                if (dataString && dataString.trim()) {
+                  const jsonData = JSON.parse(dataString);
+                  const content = jsonData.choices?.[0]?.delta?.content || '';
+                  if (content) {
+                    currentSentence += content;
+                    accumulatedContent += content;
+                  }
+                }
+              } catch (parseError) {
+                console.error('Error parsing final buffer data:', parseError);
+                // Continue processing even if parsing fails
               }
             }
           }
@@ -522,6 +571,23 @@ class ConnectionHandler {
             const lastMessage = this.messageHistory[this.messageHistory.length - 1];
             lastMessage.content = accumulatedContent;
             this.syncChatHistory();
+          }
+
+          // Process collected tool calls after content generation is complete
+          if (collectedToolCalls.length > 0) {
+            console.log('Processing collected tool calls:', JSON.stringify(collectedToolCalls, null, 2));
+
+            // Filter out empty tool calls and process complete ones
+            const completeToolCalls = collectedToolCalls.filter(toolCall =>
+              toolCall &&
+              toolCall.function &&
+              toolCall.function.name &&
+              toolCall.function.arguments
+            );
+
+            if (completeToolCalls.length > 0) {
+              await this.handleToolCalls(completeToolCalls);
+            }
           }
 
           this.ws.send(JSON.stringify({
@@ -1052,6 +1118,7 @@ class ConnectionHandler {
 🤖 你现在与一个电脑智能体协同工作。电脑智能体可以帮你操作浏览器完成各种任务。
 
 🔧 当用户提到任何需要浏览器操作的需求时，使用 send_message_to_computer_agent 工具：
+send_message_to_computer_agent(task: "打开百度网站然后搜索人工智能", priority: "normal", blocking: true)
 
 📱 支持的操作类型（用自然语言描述）：
 - 网页导航："打开百度网站"、"访问淘宝"、"去GitHub"
@@ -1071,9 +1138,6 @@ class ConnectionHandler {
 🔄 执行模式：
 - blocking: true（默认）- 等待任务完成后再继续对话
 - blocking: false - 任务在后台执行，可以继续对话
-
-📝 示例调用：
-send_message_to_computer_agent(task: "打开百度网站然后搜索人工智能", priority: "normal", blocking: true)
 
 请根据用户需求，用自然语言描述任务发送给Computer Agent。`;
 
@@ -1119,8 +1183,27 @@ send_message_to_computer_agent(task: "打开百度网站然后搜索人工智能
    */
   async handleComputerAgentToolCall(toolCall) {
     try {
-      const args = JSON.parse(toolCall.function.arguments);
+      // Safely parse arguments
+      const argumentsStr = toolCall.function?.arguments || '{}';
+      if (!argumentsStr.trim()) {
+        throw new Error('Empty tool call arguments');
+      }
+
+      let args;
+      try {
+        args = JSON.parse(argumentsStr);
+      } catch (parseError) {
+        console.error('Failed to parse tool call arguments:', parseError);
+        console.error('Arguments string:', argumentsStr);
+        throw new Error('Invalid JSON in tool call arguments');
+      }
+
       const { task, priority = 'normal', blocking = true } = args;
+
+      // Validate task parameter
+      if (!task || typeof task !== 'string' || !task.trim()) {
+        throw new Error('Task parameter is required and must be a non-empty string');
+      }
 
       console.log(`Sending task to Computer Agent: "${task}" (priority: ${priority}, blocking: ${blocking})`);
 
@@ -1198,19 +1281,58 @@ send_message_to_computer_agent(task: "打开百度网站然后搜索人工智能
   }
 
   /**
+   * Notify frontend of Computer Agent status changes
+   */
+  notifyComputerAgentStatus(status) {
+    try {
+      this.ws.send(JSON.stringify({
+        type: 'computer_agent_status',
+        status: status,
+        timestamp: Date.now()
+      }));
+    } catch (error) {
+      console.error('Error sending Computer Agent status:', error);
+    }
+  }
+
+  /**
    * Handle tool calls from LLM
    */
   async handleToolCalls(toolCalls) {
     for (const toolCall of toolCalls) {
       if (toolCall.function?.name === 'send_message_to_computer_agent') {
         try {
-          const args = JSON.parse(toolCall.function.arguments);
+          // Check if arguments exist and are not empty
+          const argumentsStr = toolCall.function.arguments || '{}';
+          if (!argumentsStr.trim()) {
+            console.error('Empty tool call arguments');
+            continue;
+          }
+
+          let args;
+          try {
+            args = JSON.parse(argumentsStr);
+          } catch (parseError) {
+            console.error('Failed to parse tool call arguments:', parseError);
+            console.error('Arguments string:', argumentsStr);
+            this.addComputerAgentMessage(`[FROM_COMPUTER_AGENT] Error: Invalid tool call arguments`);
+            continue;
+          }
+
+          // Validate required arguments
+          if (!args.task) {
+            console.error('Missing required task parameter in tool call');
+            this.addComputerAgentMessage(`[FROM_COMPUTER_AGENT] Error: Missing task parameter`);
+            continue;
+          }
+
+          console.log('Processing tool call:', args);
 
           // Notify frontend about tool call
           this.ws.send(JSON.stringify({
             type: 'tool_call',
             tool: 'computer_agent',
-            action: args.action,
+            task: args.task,
             messageId: this.currentMessageId
           }));
 

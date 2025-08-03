@@ -26,6 +26,9 @@ class ComputerAgentConnection {
     this.taskCallbacks = new Map(); // Callbacks for task updates
     this.progressCallbacks = new Map(); // Progress update callbacks
     
+    // Status notification callback
+    this.statusCallback = null;
+    
     this.setupWebSocketServer();
   }
 
@@ -46,6 +49,9 @@ class ComputerAgentConnection {
         this.computerAgentWs = ws;
         this.isConnected = true;
         this.reconnectAttempts = 0;
+        
+        // Notify status change
+        this.notifyStatusChange();
 
         // Setup message handlers
         ws.on('message', (message) => {
@@ -56,6 +62,7 @@ class ComputerAgentConnection {
           console.log('Computer Agent disconnected');
           this.isConnected = false;
           this.computerAgentWs = null;
+          this.notifyStatusChange();
           this.scheduleReconnect();
         });
 
@@ -63,6 +70,7 @@ class ComputerAgentConnection {
           console.error('Computer Agent WebSocket error:', error);
           this.isConnected = false;
           this.computerAgentWs = null;
+          this.notifyStatusChange();
         });
 
         // Send any queued messages
@@ -466,6 +474,26 @@ class ComputerAgentConnection {
       // For server mode, we just wait for the client to reconnect
       console.log('Waiting for Computer Agent to reconnect...');
     }, this.reconnectDelay);
+  }
+
+  /**
+   * Set status change callback
+   */
+  setStatusCallback(callback) {
+    this.statusCallback = callback;
+  }
+
+  /**
+   * Notify status change
+   */
+  notifyStatusChange() {
+    if (this.statusCallback) {
+      try {
+        this.statusCallback(this.getStatus());
+      } catch (error) {
+        console.error('Error in status callback:', error);
+      }
+    }
   }
 
   /**
