@@ -46,7 +46,7 @@ class ConnectionHandler {
     this.isRecording = false;
     this.recordingStartTime = null;
     this.recordingPath = path.join(__dirname, 'recordings');
-    
+
     // Create recordings directory if it doesn't exist
     if (!fs.existsSync(this.recordingPath)) {
       fs.mkdirSync(this.recordingPath, { recursive: true });
@@ -62,10 +62,10 @@ class ConnectionHandler {
     // Initialize VAD and STT services
     this.vad = new VoiceActivityDetector();
     this.sttService = new SpeechToTextService();
-    
+
     // Initialize LLM provider
     this.initializeLLMProvider();
-    
+
     // VAD processing state
     this.isProcessingSTT = false;
     this.pendingAudioBuffer = Buffer.alloc(0);
@@ -77,7 +77,7 @@ class ConnectionHandler {
     this.computerAgent = ConnectionHandler.computerAgentConnection;
 
     this.setupWebSocketHandlers();
-    
+
     // Start periodic cleanup of temp files
     this.cleanupInterval = setInterval(() => {
       this.sttService.cleanupTempFiles();
@@ -122,7 +122,7 @@ class ConnectionHandler {
     try {
       // Try to parse as JSON first
       const jsonMessage = JSON.parse(message);
-      
+
       // Handle ping message by sending back pong with same timestamp
       if (jsonMessage.type === 'ping') {
         this.ws.send(JSON.stringify({
@@ -156,7 +156,7 @@ class ConnectionHandler {
         if (!this.isRecording) {
           this.startRecording();
         }
-        
+
         // Store the audio chunk
         this.audioChunks.push(message);
 
@@ -233,7 +233,7 @@ class ConnectionHandler {
     try {
       // Process audio through VAD (now async)
       const vadResults = await this.vad.processAudioChunk(audioChunk);
-      
+
       for (const result of vadResults) {
         if (result.type === 'speech_end') {
           // Speech segment ended, process with STT
@@ -258,7 +258,7 @@ class ConnectionHandler {
 
     try {
       this.isProcessingSTT = true;
-      
+
       // Check if audio has sufficient content
       if (!this.sttService.hasSufficientAudio(audioData)) {
         console.log('Insufficient audio content for STT');
@@ -266,7 +266,7 @@ class ConnectionHandler {
       }
 
       console.log(`Processing speech segment: ${duration}ms, ${audioData.length} bytes`);
-      
+
       // Send processing start notification
       this.ws.send(JSON.stringify({
         type: 'stt_start',
@@ -276,13 +276,13 @@ class ConnectionHandler {
 
       // Generate message ID for this speech segment
       this.currentMessageId = this.generateMessageId();
-      
+
       // Transcribe audio
       const result = await this.sttService.transcribeAudio(audioData);
-      
+
       if (result.success && result.text.trim()) {
         const transcript = result.text.trim();
-        
+
         // Send transcript result
         this.ws.send(JSON.stringify({
           type: 'transcript',
@@ -293,10 +293,10 @@ class ConnectionHandler {
           duration: result.duration,
           confidence: result.confidence
         }));
-        
-        this.logEvent('transcript', { 
-          text: transcript, 
-          isFinal: true, 
+
+        this.logEvent('transcript', {
+          text: transcript,
+          isFinal: true,
           messageId: this.currentMessageId,
           language: result.language,
           sttDuration: result.duration
@@ -305,10 +305,10 @@ class ConnectionHandler {
         // Only process if this transcript is different from the last one we processed
         if (transcript !== this.lastProcessedTranscript) {
           this.lastProcessedTranscript = transcript;
-          
+
           // Update message history
           const lastMessage = this.messageHistory[this.messageHistory.length - 1];
-          const isLastMessageUser = lastMessage && 
+          const isLastMessageUser = lastMessage &&
             (lastMessage.role === 'user' || lastMessage.role === 'transcript');
 
           if (isLastMessageUser) {
@@ -319,10 +319,10 @@ class ConnectionHandler {
             ];
           } else {
             // Append new message
-            this.messageHistory.push({ 
-              role: 'user', 
+            this.messageHistory.push({
+              role: 'user',
               content: transcript,
-              messageId: this.currentMessageId 
+              messageId: this.currentMessageId
             });
           }
 
@@ -337,7 +337,7 @@ class ConnectionHandler {
           timestamp: Date.now()
         }));
       }
-      
+
     } catch (error) {
       console.error('Error processing speech segment:', error);
       this.ws.send(JSON.stringify({
@@ -354,7 +354,7 @@ class ConnectionHandler {
     this.llmOrTTSIsWorking = true;
     try {
       this.currentLLMRequest = axios.CancelToken.source();
-      
+
       this.ws.send(JSON.stringify({ type: 'llm_start' }));
       this.logEvent('llm_start');
 
@@ -362,7 +362,7 @@ class ConnectionHandler {
       let hasReceivedFirstSentence = false;
       let currentSentence = '';
       let isFirstSentence = true;
-      
+
       // Keep only the last 20 messages for context
       const recentHistory = this.messageHistory.slice(-20);
       let messages = [
@@ -440,7 +440,7 @@ class ConnectionHandler {
 
             try {
               const jsonData = JSON.parse(trimmedLine.replace('data: ', ''));
-              
+
               // Handle tool calls
               const toolCalls = jsonData.choices[0]?.delta?.tool_calls;
               if (toolCalls && toolCalls.length > 0) {
@@ -453,7 +453,7 @@ class ConnectionHandler {
 
               if (!hasReceivedFirstToken) {
                 hasReceivedFirstToken = true;
-                this.ws.send(JSON.stringify({ 
+                this.ws.send(JSON.stringify({
                   type: 'llm_first_token',
                   messageId: this.currentMessageId
                 }));
@@ -472,15 +472,15 @@ class ConnectionHandler {
                 currentSentence = '';
                 isFirstSentence = false;
 
-                this.ws.send(JSON.stringify({ 
-                  type: 'llm_sentence', 
+                this.ws.send(JSON.stringify({
+                  type: 'llm_sentence',
                   text: completedSentence,
                   messageId: this.currentMessageId
                 }));
 
                 if (!hasReceivedFirstSentence) {
                   hasReceivedFirstSentence = true;
-                  this.ws.send(JSON.stringify({ 
+                  this.ws.send(JSON.stringify({
                     type: 'llm_first_sentence',
                     messageId: this.currentMessageId
                   }));
@@ -517,14 +517,14 @@ class ConnectionHandler {
           if (currentSentence.trim()) {
             await this.synthesizeAndStreamAudio(currentSentence);
             accumulatedContent += currentSentence;
-            
+
             // Update message history with final content
             const lastMessage = this.messageHistory[this.messageHistory.length - 1];
             lastMessage.content = accumulatedContent;
             this.syncChatHistory();
           }
 
-          this.ws.send(JSON.stringify({ 
+          this.ws.send(JSON.stringify({
             type: 'ai_response_complete',
             messageId: this.currentMessageId
           }));
@@ -617,7 +617,7 @@ class ConnectionHandler {
 
       // Add text to the queue
       this.ttsQueue.push(text);
-      
+
       // Try to process the queue
       await this.processTTSQueue();
     } catch (error) {
@@ -632,17 +632,17 @@ class ConnectionHandler {
   // Helper method to calculate audio duration from WAV buffer
   calculateAudioDuration(audioBuffer) {
     if (audioBuffer.length < 44) return 0;
-    
+
     const sampleRate = audioBuffer.readUInt32LE(24);
     const numChannels = audioBuffer.readUInt16LE(22);
     const bitsPerSample = audioBuffer.readUInt16LE(34);
     const dataSize = audioBuffer.length - 44; // Subtract WAV header size
-    
+
     // Calculate duration in milliseconds
     const duration = Math.floor(
       (dataSize * 8 * 1000) / (sampleRate * numChannels * bitsPerSample)
     );
-    
+
     return duration;
   }
 
@@ -712,7 +712,7 @@ class ConnectionHandler {
         'chi': 'zh',
         'und': 'en'
       };
-      
+
       return langMap[detectedLang] || 'en';
     } catch (error) {
       console.error('Language detection error:', error);
@@ -730,22 +730,22 @@ class ConnectionHandler {
     const now = Date.now();
 
     // Calculate remaining audio duration
-    const remainingDuration = this.lastAudioEndTime 
-      ? Math.max(0, this.lastAudioEndTime - now) 
+    const remainingDuration = this.lastAudioEndTime
+      ? Math.max(0, this.lastAudioEndTime - now)
       : 0;
 
     // Only process next TTS if remaining audio is less than 5 seconds
     if (remainingDuration <= 5000) {
       const text = this.ttsQueue[0];
       const ttsStartTime = Date.now();
-      
+
       try {
         this.ws.send(JSON.stringify({ type: 'tts_start' }));
         this.logEvent('tts_start');
-        
+
         const detectedLang = await this.detectLanguage(text);
         this.logEvent('language_detection', { text, detectedLang });
-        
+
         const processedText = preprocessSentence(text, detectedLang);
         // Skip TTS if processed text is empty
         if (!processedText.trim()) {
@@ -787,7 +787,7 @@ class ConnectionHandler {
         response.data.on('data', async chunk => {
           if (!headerSent) {
             headerBuffer = Buffer.concat([headerBuffer, chunk]);
-            
+
             if (headerBuffer.length >= 44) {
               const sampleRate = headerBuffer.readUInt32LE(24);
               const numChannels = headerBuffer.readUInt16LE(22);
@@ -809,7 +809,7 @@ class ConnectionHandler {
               const bytesPerSecond = samplesPerSecond * bytesPerSample;
               const chunkSize = Math.floor(bytesPerSecond * 0.05); // 50ms worth of audio data
 
-              this.ws.send(JSON.stringify({ 
+              this.ws.send(JSON.stringify({
                 type: 'audio_start',
                 format: {
                   sampleRate,
@@ -825,10 +825,10 @@ class ConnectionHandler {
               // Start sending audio data immediately (skip the header and data chunk header)
               if (headerBuffer.length > 44) {
                 let remainingData = headerBuffer.slice(44);
-                
+
                 // Skip data chunk header (8 bytes) if present
-                if (remainingData.length >= 8 && 
-                    remainingData.slice(0, 4).toString() === 'data') {
+                if (remainingData.length >= 8 &&
+                  remainingData.slice(0, 4).toString() === 'data') {
                   remainingData = remainingData.slice(8);
                 }
 
@@ -961,9 +961,9 @@ class ConnectionHandler {
             }
 
             const synthesisTime = Date.now() - ttsStartTime;
-            this.ws.send(JSON.stringify({ 
+            this.ws.send(JSON.stringify({
               type: 'tts_complete',
-              synthesisTime 
+              synthesisTime
             }));
             this.ws.send(JSON.stringify({ type: 'audio_end' }));
             this.logEvent('tts_complete', { synthesisTime });
@@ -972,11 +972,11 @@ class ConnectionHandler {
             const audioDuration = Math.floor((totalDataSize * 8 * 1000) / (16000 * 1 * 16));
             this.expectedPlaybackEndTime = (this.expectedPlaybackEndTime || Date.now()) + audioDuration;
             this.lastAudioEndTime = Date.now() + audioDuration;
-            
+
             // Remove the processed text from queue
             this.ttsQueue.shift();
             this.isTTSProcessing = false;
-            
+
             // Process next item in queue if any
             if (this.ttsQueue.length > 0) {
               setTimeout(() => this.processTTSQueue(), 100);
@@ -984,7 +984,7 @@ class ConnectionHandler {
           } catch (error) {
             console.error('Error processing audio:', error);
             this.logEvent('error', { message: 'Audio processing error', error: error.toString() });
-            
+
             // Clean up state
             this.ttsQueue.shift();
             this.isTTSProcessing = false;
@@ -1017,18 +1017,18 @@ class ConnectionHandler {
   syncChatHistory() {
     const currentHistory = this.messageHistory;
     const lastHistory = this.lastSyncedHistory;
-    
+
     // Find the index where histories start to differ
     let diffStartIndex = 0;
-    while (diffStartIndex < lastHistory.length && 
-           diffStartIndex < currentHistory.length && 
-           JSON.stringify(lastHistory[diffStartIndex]) === JSON.stringify(currentHistory[diffStartIndex])) {
+    while (diffStartIndex < lastHistory.length &&
+      diffStartIndex < currentHistory.length &&
+      JSON.stringify(lastHistory[diffStartIndex]) === JSON.stringify(currentHistory[diffStartIndex])) {
       diffStartIndex++;
     }
 
     // Get the new or modified messages
     const updatedMessages = currentHistory.slice(diffStartIndex);
-    
+
     // Send delta update
     this.ws.send(JSON.stringify({
       type: 'chat_history_delta',
@@ -1046,17 +1046,36 @@ class ConnectionHandler {
   getSystemPromptWithComputerAgent() {
     const computerAgentStatus = this.computerAgent.getStatus();
     const basePrompt = config.SYSTEM_PROMPT;
-    
+
     const computerAgentInfo = `
 
-你现在与一个电脑智能体协同工作。电脑智能体可以帮你操作浏览器完成各种任务。
+🤖 你现在与一个电脑智能体协同工作。电脑智能体可以帮你操作浏览器完成各种任务。
 
-电脑智能体状态: ${computerAgentStatus.connected ? '已连接' : '未连接'}
+🔧 当用户提到任何需要浏览器操作的需求时，使用 send_message_to_computer_agent 工具：
 
-当用户需要网页操作时，你可以使用以下工具：
-- send_message_to_computer_agent: 发送指令给电脑智能体
+📱 支持的操作类型（用自然语言描述）：
+- 网页导航："打开百度网站"、"访问淘宝"、"去GitHub"
+- 表单填写："填写注册表单，姓名张三，电话13812345678，邮箱test@example.com"
+- 页面交互："点击登录按钮"、"滚动到页面底部"、"搜索人工智能"
+- 数据提取："看看这个页面有什么内容"、"提取所有链接"、"分析表单字段"
+- 截图操作："截图保存当前页面"、"拍个照片"
+- 页面状态："检查页面是否加载完成"、"看看有没有错误"
+- 等待操作："等待页面加载完成"、"等待登录框出现"
+- 复合操作："打开百度，搜索人工智能，然后截图"
 
-请根据用户需求，在适当时机调用电脑智能体来协助完成任务。`;
+💡 使用方法：
+- 将用户的需求直接用自然语言描述给Computer Agent
+- Computer Agent会自动理解并执行相应的浏览器操作
+- 只需要传递 task 参数，无需指定具体的操作类型
+
+🔄 执行模式：
+- blocking: true（默认）- 等待任务完成后再继续对话
+- blocking: false - 任务在后台执行，可以继续对话
+
+📝 示例调用：
+send_message_to_computer_agent(task: "打开百度网站然后搜索人工智能", priority: "normal", blocking: true)
+
+请根据用户需求，用自然语言描述任务发送给Computer Agent。`;
 
     return basePrompt + computerAgentInfo;
   }
@@ -1070,47 +1089,25 @@ class ConnectionHandler {
         type: "function",
         function: {
           name: "send_message_to_computer_agent",
-          description: "向电脑智能体发送操作指令，用于网页自动化任务",
+          description: "向电脑智能体发送自然语言任务指令，用于网页自动化操作",
           parameters: {
             type: "object",
             properties: {
-              action: {
+              task: {
                 type: "string",
-                enum: ["navigate", "fill_form", "click_element", "extract_data", "take_screenshot", "general_task"],
-                description: "要执行的操作类型"
+                description: "用自然语言描述需要电脑智能体执行的任务，例如：'打开百度网站'、'填写注册表单，姓名张三，电话13812345678'、'点击登录按钮'、'截图保存当前页面'等"
               },
-              data: {
-                type: "object",
-                description: "操作相关的数据",
-                properties: {
-                  url: {
-                    type: "string",
-                    description: "导航目标URL（当action为navigate时）"
-                  },
-                  form_data: {
-                    type: "object",
-                    description: "表单数据（当action为fill_form时）"
-                  },
-                  target_url: {
-                    type: "string",
-                    description: "目标页面URL（可选）"
-                  },
-                  element_description: {
-                    type: "string",
-                    description: "要点击的元素描述（当action为click_element时）"
-                  },
-                  data_description: {
-                    type: "string",
-                    description: "要提取的数据描述（当action为extract_data时）"
-                  },
-                  task: {
-                    type: "string",
-                    description: "通用任务描述（当action为general_task时）"
-                  }
-                }
+              priority: {
+                type: "string",
+                enum: ["low", "normal", "high", "urgent"],
+                description: "任务优先级，默认为normal。urgent用于用户等待的任务，normal用于常规任务，low用于后台任务"
+              },
+              blocking: {
+                type: "boolean",
+                description: "是否阻塞等待结果，默认为true。设为false可以让任务在后台执行，允许继续对话"
               }
             },
-            required: ["action", "data"]
+            required: ["task"]
           }
         }
       }
@@ -1118,52 +1115,68 @@ class ConnectionHandler {
   }
 
   /**
-   * Handle Computer Agent tool call
+   * Handle Computer Agent tool call with Phase 2 enhancements
    */
   async handleComputerAgentToolCall(toolCall) {
     try {
       const args = JSON.parse(toolCall.function.arguments);
-      const { action, data } = args;
-      
-      console.log(`Executing Computer Agent action: ${action}`);
-      
-      let result;
-      switch (action) {
-        case 'navigate':
-          result = await this.computerAgent.navigate(data.url);
-          break;
-        case 'fill_form':
-          result = await this.computerAgent.fillForm(data.form_data, data.target_url);
-          break;
-        case 'click_element':
-          result = await this.computerAgent.clickElement(data.element_description);
-          break;
-        case 'extract_data':
-          result = await this.computerAgent.extractData(data.data_description);
-          break;
-        case 'take_screenshot':
-          result = await this.computerAgent.takeScreenshot();
-          break;
-        case 'general_task':
-          result = await this.computerAgent.executeTask(data.task);
-          break;
-        default:
-          result = {
-            success: false,
-            error: `Unknown action: ${action}`
-          };
+      const { task, priority = 'normal', blocking = true } = args;
+
+      console.log(`Sending task to Computer Agent: "${task}" (priority: ${priority}, blocking: ${blocking})`);
+
+      // Determine execution options
+      const options = {
+        blocking: blocking,
+        priority: priority
+      };
+
+      // Add progress callback for non-blocking tasks
+      if (!blocking) {
+        options.onProgress = (progress, message, taskType) => {
+          this.ws.send(JSON.stringify({
+            type: 'computer_agent_progress',
+            task: task,
+            progress: progress,
+            message: message,
+            taskType: taskType,
+            messageId: this.currentMessageId
+          }));
+        };
+
+        options.onStatusChange = (status, event, taskType) => {
+          this.ws.send(JSON.stringify({
+            type: 'computer_agent_status',
+            task: task,
+            status: status,
+            event: event,
+            taskType: taskType,
+            messageId: this.currentMessageId
+          }));
+        };
       }
 
-      // Add Computer Agent result to message history
-      const resultMessage = `[FROM_COMPUTER_AGENT] ${result.success ? result.message : 'Error: ' + result.error}`;
-      this.addComputerAgentMessage(resultMessage);
+      // Send natural language task to Computer Agent
+      const result = await this.computerAgent.executeTask(task, options);
+
+      // Handle result based on execution mode
+      if (blocking) {
+        // For blocking calls, add result to message history immediately
+        const resultMessage = `[FROM_COMPUTER_AGENT] ${result.success ?
+          (result.message || 'Task completed successfully') :
+          'Error: ' + (result.error || 'Unknown error')}`;
+        this.addComputerAgentMessage(resultMessage);
+      } else {
+        // For non-blocking calls, just acknowledge the task was queued
+        const queueMessage = `[FROM_COMPUTER_AGENT] Task "${task}" has been queued with priority ${priority}. Task ID: ${result.task_id || 'unknown'}`;
+        this.addComputerAgentMessage(queueMessage);
+      }
 
       return result;
     } catch (error) {
       console.error('Computer Agent tool call error:', error);
       const errorMessage = `[FROM_COMPUTER_AGENT] Error: ${error.message}`;
       this.addComputerAgentMessage(errorMessage);
-      
+
       return {
         success: false,
         error: error.message
@@ -1192,7 +1205,7 @@ class ConnectionHandler {
       if (toolCall.function?.name === 'send_message_to_computer_agent') {
         try {
           const args = JSON.parse(toolCall.function.arguments);
-          
+
           // Notify frontend about tool call
           this.ws.send(JSON.stringify({
             type: 'tool_call',
@@ -1202,7 +1215,7 @@ class ConnectionHandler {
           }));
 
           const result = await this.handleComputerAgentToolCall(toolCall);
-          
+
           // Notify frontend about tool result
           this.ws.send(JSON.stringify({
             type: 'tool_result',

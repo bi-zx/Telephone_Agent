@@ -573,6 +573,15 @@ class ComputerAgentConnection {
   }
 
   /**
+   * Extract data (legacy method for backward compatibility)
+   */
+  async extractData(dataDescription, options = {}) {
+    return await this.sendAction('extract_data', { 
+      data_description: dataDescription 
+    }, options);
+  }
+
+  /**
    * Check page status
    */
   async checkPageStatus(options = {}) {
