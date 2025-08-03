@@ -23,6 +23,9 @@ const app = express();
 const server = http.createServer(app);
 const wss = new WebSocket.Server({ server });
 
+// Initialize Computer Agent connection globally
+let globalComputerAgentConnection = null;
+
 // Create a connection handler class to manage state for each connection
 class ConnectionHandler {
   constructor(ws) {
@@ -70,11 +73,12 @@ class ConnectionHandler {
     this.isProcessingSTT = false;
     this.pendingAudioBuffer = Buffer.alloc(0);
 
-    // Computer Agent connection (shared across all connections)
-    if (!ConnectionHandler.computerAgentConnection) {
-      ConnectionHandler.computerAgentConnection = new ComputerAgentConnection(3002);
+    // Use global Computer Agent connection
+    if (!globalComputerAgentConnection) {
+      console.error('Global Computer Agent connection not initialized');
+      throw new Error('Computer Agent connection not available');
     }
-    this.computerAgent = ConnectionHandler.computerAgentConnection;
+    this.computerAgent = globalComputerAgentConnection;
 
     this.setupWebSocketHandlers();
 
@@ -1393,6 +1397,15 @@ class ConnectionHandler {
   }
 }
 
+// Initialize Computer Agent connection at startup
+try {
+  globalComputerAgentConnection = new ComputerAgentConnection(3002);
+  console.log('Computer Agent WebSocket server initialized on port 3002');
+} catch (error) {
+  console.error('Failed to initialize Computer Agent WebSocket server:', error);
+  process.exit(1);
+}
+
 // Handle new WebSocket connections
 wss.on('connection', (ws) => {
   console.log('Client connected');
@@ -1401,4 +1414,33 @@ wss.on('connection', (ws) => {
 
 server.listen(config.LISTEN_PORT, config.LISTEN_HOST, () => {
   console.log(`Server is running on ${config.LISTEN_HOST}:${config.LISTEN_PORT}`);
+});
+
+// Graceful shutdown
+process.on('SIGINT', () => {
+  console.log('\nReceived SIGINT. Graceful shutdown...');
+  
+  if (globalComputerAgentConnection) {
+    console.log('Closing Computer Agent WebSocket server...');
+    globalComputerAgentConnection.close();
+  }
+  
+  server.close(() => {
+    console.log('HTTP server closed.');
+    process.exit(0);
+  });
+});
+
+process.on('SIGTERM', () => {
+  console.log('\nReceived SIGTERM. Graceful shutdown...');
+  
+  if (globalComputerAgentConnection) {
+    console.log('Closing Computer Agent WebSocket server...');
+    globalComputerAgentConnection.close();
+  }
+  
+  server.close(() => {
+    console.log('HTTP server closed.');
+    process.exit(0);
+  });
 });
