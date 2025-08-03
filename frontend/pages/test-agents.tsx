@@ -34,7 +34,7 @@ export default function TestAgents() {
 
   const [logs, setLogs] = useState([
     { timestamp: Date.now() - 5000, message: '🚀 System started', type: 'info' },
-    { timestamp: Date.now() - 4000, message: '📡 Phone Agent connected on port 3001', type: 'agent' },
+    { timestamp: Date.now() - 4000, message: '📡 Phone Agent connected on port 8848', type: 'agent' },
     { timestamp: Date.now() - 3000, message: '🖥️ Computer Agent connected on port 3002', type: 'agent' },
     { timestamp: Date.now() - 2000, message: '🔧 工具调用: computer_agent - navigate', type: 'tool' },
     { timestamp: Date.now() - 1000, message: '✅ 工具结果: 已成功导航到 https://google.com', type: 'tool' },
@@ -298,7 +298,7 @@ export default function TestAgents() {
               status={phoneAgentStatus}
               details={{
                 '模式': 'WebSocket',
-                '端口': '3001'
+                '端口': '8848'
               }}
             />
             <ComputerAgentStatusCard status={computerAgentStatus} />

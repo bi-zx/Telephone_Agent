@@ -19,7 +19,7 @@ Phone Agent (Node.js)
 │   │   ├── Computer Agent 连接管理
 │   │   ├── LLM 工具函数支持
 │   │   └── 消息历史集成
-│   └── WebSocket Server (端口3001 - Frontend)
+│   └── WebSocket Server (端口8848 - Frontend)
 │
 └── ComputerAgentConnection (新增)
     └── WebSocket Server (端口3002 - Computer Agent)

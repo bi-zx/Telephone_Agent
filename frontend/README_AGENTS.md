@@ -34,7 +34,7 @@
   title="Phone Agent"
   icon={<Phone />}
   status={phoneAgentStatus}
-  details={{ 模式: 'WebSocket', 端口: '3001' }}
+  details={{ 模式: 'WebSocket', 端口: '8848' }}
 />
 
 // Computer Agent状态卡片

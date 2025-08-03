@@ -11,7 +11,7 @@ class Config:
     """Configuration class for Computer Agent"""
     
     # Phone Agent Connection Settings
-    PHONE_AGENT_WS_URL = os.getenv('PHONE_AGENT_WS_URL', 'ws://localhost:3002/computer-agent')
+    PHONE_AGENT_WS_URL = os.getenv('PHONE_AGENT_WS_URL', 'ws://localhost:8848/computer-agent')
     CONNECTION_TIMEOUT = int(os.getenv('CONNECTION_TIMEOUT', '30'))
     RETRY_ATTEMPTS = int(os.getenv('RETRY_ATTEMPTS', '3'))
     RETRY_DELAY = int(os.getenv('RETRY_DELAY', '5'))

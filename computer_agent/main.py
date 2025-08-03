@@ -42,7 +42,7 @@ Examples:
   python main.py --mode cli
 
   # Connect to custom Phone Agent URL
-  python main.py --phone-agent-url ws://localhost:3001/computer-agent
+  python main.py --phone-agent-url ws://localhost:8848/computer-agent
 
   # Enable headless browser
   python main.py --headless

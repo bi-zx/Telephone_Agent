@@ -895,7 +895,7 @@ export default function Home() {
                   status={phoneAgentStatus}
                   details={{
                     '模式': 'WebSocket',
-                    '端口': '3001'
+                    '端口': '8848'
                   }}
                 />
                 
