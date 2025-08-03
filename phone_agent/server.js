@@ -125,9 +125,19 @@ class ConnectionHandler {
 
       // Handle ping message by sending back pong with same timestamp
       if (jsonMessage.type === 'ping') {
+        // Include Computer Agent status in pong response
+        const computerAgentStatus = this.computerAgent.getStatus();
         this.ws.send(JSON.stringify({
           type: 'pong',
-          timestamp: jsonMessage.timestamp
+          timestamp: jsonMessage.timestamp,
+          computer_agent_status: {
+            connected: computerAgentStatus.connected,
+            port: computerAgentStatus.port,
+            queuedMessages: computerAgentStatus.queuedMessages,
+            pendingRequests: computerAgentStatus.pendingRequests,
+            reconnectAttempts: computerAgentStatus.reconnectAttempts,
+            activeTasks: computerAgentStatus.activeTasks || 0
+          }
         }));
         return;
       }
@@ -141,9 +151,19 @@ class ConnectionHandler {
 
       // Handle other ping message by sending back pong with same timestamp
       if (jsonMessage.type === 'ping') {
+        // Include Computer Agent status in pong response
+        const computerAgentStatus = this.computerAgent.getStatus();
         this.ws.send(JSON.stringify({
           type: 'pong',
-          timestamp: jsonMessage.timestamp
+          timestamp: jsonMessage.timestamp,
+          computer_agent_status: {
+            connected: computerAgentStatus.connected,
+            port: computerAgentStatus.port,
+            queuedMessages: computerAgentStatus.queuedMessages,
+            pendingRequests: computerAgentStatus.pendingRequests,
+            reconnectAttempts: computerAgentStatus.reconnectAttempts,
+            activeTasks: computerAgentStatus.activeTasks || 0
+          }
         }));
         return;
       }

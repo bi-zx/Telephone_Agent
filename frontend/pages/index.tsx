@@ -312,6 +312,15 @@ export default function Home() {
           if (jsonData.type === 'pong') {
             const latency = now - jsonData.timestamp;
             addLog(`WebSocket latency: ${latency}ms`, 'latency');
+            
+            // Update Computer Agent status from pong response
+            if (jsonData.computer_agent_status) {
+              setComputerAgentStatus(prev => ({
+                ...prev,
+                ...jsonData.computer_agent_status,
+                lastUpdate: Date.now()
+              }));
+            }
             return;
           }
 

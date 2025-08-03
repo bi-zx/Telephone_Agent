@@ -73,7 +73,7 @@ python test_browser_use.py interactive
 python main.py
 
 # 连接到自定义Phone Agent地址
-python main.py --phone-agent-url ws://localhost:8848/computer-agent
+python main.py --phone-agent-url ws://localhost:3002/computer-agent
 ```
 
 ### CLI独立模式
@@ -290,7 +290,7 @@ python test_browser_use.py interactive
 确保设置了必要的环境变量：
 ```bash
 export OPENAI_API_KEY="your_api_key"
-export PHONE_AGENT_WS_URL="ws://localhost:8848/computer-agent"
+export PHONE_AGENT_WS_URL="ws://localhost:3002/computer-agent"
 ```
 
 ## 许可证
