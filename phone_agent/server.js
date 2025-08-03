@@ -1133,8 +1133,6 @@ class ConnectionHandler {
 
 🤖 你现在与一个电脑智能体协同工作。电脑智能体可以帮你操作浏览器完成各种任务。
 
-电脑智能体状态: ${computerAgentStatus.connected ? '✅ 已连接' : '❌ 未连接'}
-
 🧠 **核心对话原则**：
 1. **无论是否调用工具，都要与用户正常对话**
 2. **先理解用户需求，再判断是否需要调用Computer Agent工具**
@@ -1169,9 +1167,9 @@ class ConnectionHandler {
 - 根据工具执行结果给出反馈
 
 示例：
-用户："请帮我打开百度网站"
-回复："好的！我来帮您打开百度网站。"
-→ 调用工具 → 反馈："已经成功为您打开了百度网站！您可以开始搜索了。"
+用户："请帮我打开必应网站"
+回复："好的！我来帮您打开必应网站。"
+→ 调用工具 → 反馈："已经成功为您打开了必应网站！您可以开始搜索了。"
 
 **情况2 - 不需要调用工具**：
 - 直接给出合适的回复，进行正常对话
@@ -1185,8 +1183,8 @@ class ConnectionHandler {
 - 既回答问题，又执行操作
 
 示例：
-用户："打开百度搜索人工智能，顺便告诉我什么是AI"
-回复："好的！我来帮您打开百度并搜索人工智能。AI（人工智能）是计算机科学的一个分支，旨在创造能够模拟人类智能的系统..."
+用户："打开必应搜索人工智能，顺便告诉我什么是AI"
+回复："好的！我来帮您打开必应并搜索人工智能。AI（人工智能）是计算机科学的一个分支，旨在创造能够模拟人类智能的系统..."
 → 调用工具执行搜索
 
 🔧 **工具调用方法**：
@@ -1419,12 +1417,12 @@ server.listen(config.LISTEN_PORT, config.LISTEN_HOST, () => {
 // Graceful shutdown
 process.on('SIGINT', () => {
   console.log('\nReceived SIGINT. Graceful shutdown...');
-  
+
   if (globalComputerAgentConnection) {
     console.log('Closing Computer Agent WebSocket server...');
     globalComputerAgentConnection.close();
   }
-  
+
   server.close(() => {
     console.log('HTTP server closed.');
     process.exit(0);
@@ -1433,12 +1431,12 @@ process.on('SIGINT', () => {
 
 process.on('SIGTERM', () => {
   console.log('\nReceived SIGTERM. Graceful shutdown...');
-  
+
   if (globalComputerAgentConnection) {
     console.log('Closing Computer Agent WebSocket server...');
     globalComputerAgentConnection.close();
   }
-  
+
   server.close(() => {
     console.log('HTTP server closed.');
     process.exit(0);
