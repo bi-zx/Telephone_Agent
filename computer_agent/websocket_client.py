@@ -118,6 +118,10 @@ class WebSocketClient:
         )
         return await self.send_message(error_msg)
     
+    async def send_raw_message(self, message: str) -> bool:
+        """Send raw message string to Phone Agent"""
+        return await self.send_message(message)
+    
     async def listen(self):
         """Listen for messages from Phone Agent"""
         self._running = True

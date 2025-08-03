@@ -13,11 +13,18 @@ class ComputerAgentConnection {
     this.computerAgentWs = null; // Active connection to computer agent
     this.messageQueue = [];
     this.pendingRequests = new Map(); // Track pending requests by ID
+    this.activeTasks = new Map(); // Track active parallel tasks
     this.isConnected = false;
     this.connectionPromise = null;
     this.reconnectAttempts = 0;
     this.maxReconnectAttempts = 5;
     this.reconnectDelay = 5000; // 5 seconds
+    
+    // Parallel processing settings
+    this.enableParallelProcessing = true;
+    this.maxConcurrentTasks = 3;
+    this.taskCallbacks = new Map(); // Callbacks for task updates
+    this.progressCallbacks = new Map(); // Progress update callbacks
     
     this.setupWebSocketServer();
   }
@@ -91,6 +98,17 @@ class ComputerAgentConnection {
         }
       }
 
+      // Handle parallel processing updates
+      if (message.type === 'progress_update') {
+        this.handleProgressUpdate(message.data);
+        return;
+      }
+
+      if (message.type === 'status_update') {
+        this.handleTaskStatusUpdate(message.data);
+        return;
+      }
+
       // Handle status updates, errors, etc.
       this.handleComputerAgentUpdate(message);
 
@@ -115,6 +133,65 @@ class ComputerAgentConnection {
         break;
       default:
         console.log('Unknown message type from Computer Agent:', message.type);
+    }
+  }
+
+  /**
+   * Handle task progress updates
+   */
+  handleProgressUpdate(data) {
+    const { task_id, progress, message, task_type } = data;
+    
+    console.log(`Task ${task_id} (${task_type}): ${progress}% - ${message}`);
+    
+    // Update active task info
+    if (this.activeTasks.has(task_id)) {
+      const taskInfo = this.activeTasks.get(task_id);
+      taskInfo.progress = progress;
+      taskInfo.lastUpdate = Date.now();
+      taskInfo.lastMessage = message;
+    }
+    
+    // Call progress callbacks
+    if (this.progressCallbacks.has(task_id)) {
+      const callback = this.progressCallbacks.get(task_id);
+      try {
+        callback(progress, message, task_type);
+      } catch (error) {
+        console.error('Error in progress callback:', error);
+      }
+    }
+  }
+
+  /**
+   * Handle task status updates
+   */
+  handleTaskStatusUpdate(data) {
+    const { task_id, status, event, task_type } = data;
+    
+    console.log(`Task ${task_id} (${task_type}): ${status} - ${event}`);
+    
+    // Update active task info
+    if (this.activeTasks.has(task_id)) {
+      const taskInfo = this.activeTasks.get(task_id);
+      taskInfo.status = status;
+      taskInfo.lastUpdate = Date.now();
+      
+      // Remove from active tasks if completed/failed/cancelled
+      if (['completed', 'failed', 'cancelled'].includes(status)) {
+        this.activeTasks.delete(task_id);
+        this.progressCallbacks.delete(task_id);
+      }
+    }
+    
+    // Call task callbacks
+    if (this.taskCallbacks.has(task_id)) {
+      const callback = this.taskCallbacks.get(task_id);
+      try {
+        callback(status, event, task_type);
+      } catch (error) {
+        console.error('Error in task callback:', error);
+      }
     }
   }
 
@@ -170,14 +247,54 @@ class ComputerAgentConnection {
   /**
    * Send action to Computer Agent and wait for result
    */
-  async sendAction(action, actionData) {
+  async sendAction(action, actionData, options = {}) {
+    const { 
+      blocking = true, 
+      priority = 'normal', 
+      onProgress = null, 
+      onStatusChange = null 
+    } = options;
+
     const data = {
       action: action,
+      blocking: blocking,
+      priority: priority,
       ...actionData
     };
 
     try {
       const response = await this.sendMessage('action', data, true);
+      
+      // For non-blocking tasks, setup progress and status callbacks
+      if (!blocking && response.success && response.task_id) {
+        const taskId = response.task_id;
+        
+        // Track the task
+        this.activeTasks.set(taskId, {
+          action: action,
+          status: 'enqueued',
+          progress: 0,
+          startTime: Date.now(),
+          lastUpdate: Date.now()
+        });
+        
+        // Setup callbacks
+        if (onProgress) {
+          this.progressCallbacks.set(taskId, onProgress);
+        }
+        if (onStatusChange) {
+          this.taskCallbacks.set(taskId, onStatusChange);
+        }
+        
+        // Return task info instead of waiting
+        return {
+          success: true,
+          task_id: taskId,
+          status: 'enqueued',
+          message: `Task ${taskId} enqueued with priority ${priority}`
+        };
+      }
+      
       return response;
     } catch (error) {
       console.error(`Error sending action ${action} to Computer Agent:`, error);
@@ -186,6 +303,126 @@ class ComputerAgentConnection {
         error: error.message
       };
     }
+  }
+
+  /**
+   * Send parallel action (non-blocking)
+   */
+  async sendParallelAction(action, actionData, callbacks = {}) {
+    return await this.sendAction(action, actionData, {
+      blocking: false,
+      priority: actionData.priority || 'normal',
+      ...callbacks
+    });
+  }
+
+  /**
+   * Send urgent action (blocking, high priority)
+   */
+  async sendUrgentAction(action, actionData) {
+    return await this.sendAction(action, actionData, {
+      blocking: true,
+      priority: 'urgent'
+    });
+  }
+
+  /**
+   * Get task status
+   */
+  async getTaskStatus(taskId) {
+    try {
+      const response = await this.sendMessage('get_task_status', { task_id: taskId }, true);
+      return response;
+    } catch (error) {
+      console.error(`Error getting task status for ${taskId}:`, error);
+      return { success: false, error: error.message };
+    }
+  }
+
+  /**
+   * Cancel task
+   */
+  async cancelTask(taskId) {
+    try {
+      const response = await this.sendMessage('cancel_task', { task_id: taskId }, true);
+      
+      // Clean up local tracking
+      this.activeTasks.delete(taskId);
+      this.progressCallbacks.delete(taskId);
+      this.taskCallbacks.delete(taskId);
+      
+      return response;
+    } catch (error) {
+      console.error(`Error cancelling task ${taskId}:`, error);
+      return { success: false, error: error.message };
+    }
+  }
+
+  /**
+   * Pause task
+   */
+  async pauseTask(taskId) {
+    try {
+      const response = await this.sendMessage('pause_task', { task_id: taskId }, true);
+      return response;
+    } catch (error) {
+      console.error(`Error pausing task ${taskId}:`, error);
+      return { success: false, error: error.message };
+    }
+  }
+
+  /**
+   * Resume task
+   */
+  async resumeTask(taskId) {
+    try {
+      const response = await this.sendMessage('resume_task', { task_id: taskId }, true);
+      return response;
+    } catch (error) {
+      console.error(`Error resuming task ${taskId}:`, error);
+      return { success: false, error: error.message };
+    }
+  }
+
+  /**
+   * Get queue statistics
+   */
+  async getQueueStats() {
+    try {
+      const response = await this.sendMessage('get_queue_stats', {}, true);
+      return response;
+    } catch (error) {
+      console.error('Error getting queue stats:', error);
+      return { success: false, error: error.message };
+    }
+  }
+
+  /**
+   * Get all active tasks
+   */
+  getActiveTasks() {
+    const tasks = {};
+    for (const [taskId, taskInfo] of this.activeTasks.entries()) {
+      tasks[taskId] = { ...taskInfo };
+    }
+    return tasks;
+  }
+
+  /**
+   * Wait for all active tasks to complete
+   */
+  async waitForAllTasks(timeout = 60000) {
+    const startTime = Date.now();
+    
+    while (this.activeTasks.size > 0) {
+      if (Date.now() - startTime > timeout) {
+        throw new Error('Timeout waiting for tasks to complete');
+      }
+      
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    
+    console.log('All tasks completed');
   }
 
   /**
@@ -240,7 +477,10 @@ class ComputerAgentConnection {
       port: this.port,
       queuedMessages: this.messageQueue.length,
       pendingRequests: this.pendingRequests.size,
-      reconnectAttempts: this.reconnectAttempts
+      reconnectAttempts: this.reconnectAttempts,
+      activeTasks: this.activeTasks.size,
+      parallelProcessingEnabled: this.enableParallelProcessing,
+      maxConcurrentTasks: this.maxConcurrentTasks
     };
   }
 
@@ -258,57 +498,215 @@ class ComputerAgentConnection {
     this.messageQueue = [];
   }
 
-  // Convenience methods for common Computer Agent actions
+  // Enhanced convenience methods for common Computer Agent actions
 
   /**
    * Navigate to URL
    */
-  async navigate(url) {
-    return await this.sendAction('navigate', { url });
+  async navigate(url, options = {}) {
+    return await this.sendAction('navigate', { url }, options);
+  }
+
+  /**
+   * Navigate to URL (parallel)
+   */
+  async navigateParallel(url, callbacks = {}) {
+    return await this.sendParallelAction('navigate', { url }, callbacks);
   }
 
   /**
    * Fill form
    */
-  async fillForm(formData, targetUrl = null) {
-    return await this.sendAction('fill_form', { 
+  async fillForm(formData, targetUrl = null, options = {}) {
+    return await this.sendAction('advanced_fill_form', { 
       form_data: formData, 
       target_url: targetUrl 
-    });
+    }, options);
   }
 
   /**
-   * Click element
+   * Fill form (parallel)
    */
-  async clickElement(elementDescription) {
-    return await this.sendAction('click_element', { 
-      element_description: elementDescription 
-    });
+  async fillFormParallel(formData, targetUrl = null, callbacks = {}) {
+    return await this.sendParallelAction('advanced_fill_form', { 
+      form_data: formData, 
+      target_url: targetUrl 
+    }, callbacks);
   }
 
   /**
-   * Extract data
+   * Smart click element
    */
-  async extractData(dataDescription) {
-    return await this.sendAction('extract_data', { 
-      data_description: dataDescription 
-    });
+  async clickElement(elementDescription, clickType = 'single', options = {}) {
+    return await this.sendAction('smart_click', { 
+      element_description: elementDescription,
+      click_type: clickType
+    }, options);
+  }
+
+  /**
+   * Smart click element (parallel)
+   */
+  async clickElementParallel(elementDescription, clickType = 'single', callbacks = {}) {
+    return await this.sendParallelAction('smart_click', { 
+      element_description: elementDescription,
+      click_type: clickType
+    }, callbacks);
+  }
+
+  /**
+   * Extract page content
+   */
+  async extractPageContent(contentType = 'all', options = {}) {
+    return await this.sendAction('extract_page_content', { 
+      content_type: contentType 
+    }, options);
+  }
+
+  /**
+   * Extract page content (parallel)
+   */
+  async extractPageContentParallel(contentType = 'all', callbacks = {}) {
+    return await this.sendParallelAction('extract_page_content', { 
+      content_type: contentType 
+    }, callbacks);
+  }
+
+  /**
+   * Check page status
+   */
+  async checkPageStatus(options = {}) {
+    return await this.sendAction('check_page_status', {}, options);
+  }
+
+  /**
+   * Wait for element
+   */
+  async waitForElement(elementDescription, timeout = 10000, options = {}) {
+    return await this.sendAction('wait_for_element', { 
+      element_description: elementDescription,
+      timeout: timeout
+    }, options);
+  }
+
+  /**
+   * Scroll page
+   */
+  async scrollPage(direction = 'down', amount = 'page', options = {}) {
+    return await this.sendAction('scroll_page', { 
+      direction: direction,
+      amount: amount
+    }, options);
   }
 
   /**
    * Take screenshot
    */
-  async takeScreenshot() {
-    return await this.sendAction('take_screenshot', {});
+  async takeScreenshot(options = {}) {
+    return await this.sendAction('take_screenshot', {}, options);
+  }
+
+  /**
+   * Take screenshot (parallel)
+   */
+  async takeScreenshotParallel(callbacks = {}) {
+    return await this.sendParallelAction('take_screenshot', {}, callbacks);
   }
 
   /**
    * Execute general task
    */
-  async executeTask(taskDescription) {
+  async executeTask(taskDescription, options = {}) {
     return await this.sendAction('general_task', { 
       task: taskDescription 
+    }, options);
+  }
+
+  /**
+   * Execute general task (parallel)
+   */
+  async executeTaskParallel(taskDescription, callbacks = {}) {
+    return await this.sendParallelAction('general_task', { 
+      task: taskDescription 
+    }, callbacks);
+  }
+
+  /**
+   * Handle alert dialog
+   */
+  async handleAlert(action = 'accept', textInput = null, options = {}) {
+    return await this.sendAction('handle_alert', { 
+      action: action,
+      text_input: textInput
+    }, options);
+  }
+
+  /**
+   * Verify form completion
+   */
+  async verifyForm(formData, options = {}) {
+    return await this.sendAction('verify_form', { 
+      form_data: formData 
+    }, options);
+  }
+
+  // High-level workflow methods
+
+  /**
+   * Execute multiple tasks in parallel
+   */
+  async executeParallelTasks(tasks) {
+    const taskPromises = tasks.map(task => {
+      const { action, data, callbacks } = task;
+      return this.sendParallelAction(action, data, callbacks);
     });
+
+    try {
+      const results = await Promise.all(taskPromises);
+      return {
+        success: true,
+        results: results,
+        total_tasks: tasks.length
+      };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.message,
+        total_tasks: tasks.length
+      };
+    }
+  }
+
+  /**
+   * Execute a workflow with mixed blocking/non-blocking tasks
+   */
+  async executeWorkflow(workflow) {
+    const results = [];
+    
+    for (const step of workflow) {
+      const { action, data, blocking = true, wait_for_previous = false } = step;
+      
+      if (wait_for_previous && results.length > 0) {
+        // Wait for all previous non-blocking tasks
+        await this.waitForAllTasks();
+      }
+      
+      try {
+        const result = await this.sendAction(action, data, { blocking });
+        results.push(result);
+      } catch (error) {
+        results.push({ success: false, error: error.message });
+        if (step.stop_on_error) {
+          break;
+        }
+      }
+    }
+    
+    return {
+      success: results.every(r => r.success),
+      results: results,
+      total_steps: workflow.length
+    };
   }
 }
 
