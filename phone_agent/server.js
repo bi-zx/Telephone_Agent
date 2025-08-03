@@ -847,7 +847,7 @@ class ConnectionHandler {
           data: {
             "model": "fishaudio/fish-speech-1.5",
             "input": text,
-            "voice": "fishaudio/fish-speech-1.5:diana",
+            "voice": config.TTS_PROVIDERS.siliconflow.voice,
             "response_format": "mp3",
             "sample_rate": 32000,
             "stream": true,
