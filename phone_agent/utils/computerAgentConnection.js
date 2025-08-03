@@ -19,16 +19,13 @@ class ComputerAgentConnection {
     this.reconnectAttempts = 0;
     this.maxReconnectAttempts = 5;
     this.reconnectDelay = 5000; // 5 seconds
-    
+
     // Parallel processing settings
     this.enableParallelProcessing = true;
     this.maxConcurrentTasks = 3;
     this.taskCallbacks = new Map(); // Callbacks for task updates
     this.progressCallbacks = new Map(); // Progress update callbacks
-    
-    // Status notification callback
-    this.statusCallback = null;
-    
+
     this.setupWebSocketServer();
   }
 
@@ -37,21 +34,18 @@ class ComputerAgentConnection {
    */
   setupWebSocketServer() {
     try {
-      this.wss = new WebSocket.Server({ 
+      this.wss = new WebSocket.Server({
         port: this.port,
         path: '/computer-agent'
       });
 
       this.wss.on('connection', (ws, req) => {
         console.log('Computer Agent connected from:', req.socket.remoteAddress);
-        
+
         // Store the connection
         this.computerAgentWs = ws;
         this.isConnected = true;
         this.reconnectAttempts = 0;
-        
-        // Notify status change
-        this.notifyStatusChange();
 
         // Setup message handlers
         ws.on('message', (message) => {
@@ -62,7 +56,6 @@ class ComputerAgentConnection {
           console.log('Computer Agent disconnected');
           this.isConnected = false;
           this.computerAgentWs = null;
-          this.notifyStatusChange();
           this.scheduleReconnect();
         });
 
@@ -70,7 +63,6 @@ class ComputerAgentConnection {
           console.error('Computer Agent WebSocket error:', error);
           this.isConnected = false;
           this.computerAgentWs = null;
-          this.notifyStatusChange();
         });
 
         // Send any queued messages
@@ -149,9 +141,9 @@ class ComputerAgentConnection {
    */
   handleProgressUpdate(data) {
     const { task_id, progress, message, task_type } = data;
-    
+
     console.log(`Task ${task_id} (${task_type}): ${progress}% - ${message}`);
-    
+
     // Update active task info
     if (this.activeTasks.has(task_id)) {
       const taskInfo = this.activeTasks.get(task_id);
@@ -159,7 +151,7 @@ class ComputerAgentConnection {
       taskInfo.lastUpdate = Date.now();
       taskInfo.lastMessage = message;
     }
-    
+
     // Call progress callbacks
     if (this.progressCallbacks.has(task_id)) {
       const callback = this.progressCallbacks.get(task_id);
@@ -176,22 +168,22 @@ class ComputerAgentConnection {
    */
   handleTaskStatusUpdate(data) {
     const { task_id, status, event, task_type } = data;
-    
+
     console.log(`Task ${task_id} (${task_type}): ${status} - ${event}`);
-    
+
     // Update active task info
     if (this.activeTasks.has(task_id)) {
       const taskInfo = this.activeTasks.get(task_id);
       taskInfo.status = status;
       taskInfo.lastUpdate = Date.now();
-      
+
       // Remove from active tasks if completed/failed/cancelled
       if (['completed', 'failed', 'cancelled'].includes(status)) {
         this.activeTasks.delete(task_id);
         this.progressCallbacks.delete(task_id);
       }
     }
-    
+
     // Call task callbacks
     if (this.taskCallbacks.has(task_id)) {
       const callback = this.taskCallbacks.get(task_id);
@@ -256,11 +248,11 @@ class ComputerAgentConnection {
    * Send action to Computer Agent and wait for result
    */
   async sendAction(action, actionData, options = {}) {
-    const { 
-      blocking = true, 
-      priority = 'normal', 
-      onProgress = null, 
-      onStatusChange = null 
+    const {
+      blocking = true,
+      priority = 'normal',
+      onProgress = null,
+      onStatusChange = null
     } = options;
 
     const data = {
@@ -272,11 +264,11 @@ class ComputerAgentConnection {
 
     try {
       const response = await this.sendMessage('action', data, true);
-      
+
       // For non-blocking tasks, setup progress and status callbacks
       if (!blocking && response.success && response.task_id) {
         const taskId = response.task_id;
-        
+
         // Track the task
         this.activeTasks.set(taskId, {
           action: action,
@@ -285,7 +277,7 @@ class ComputerAgentConnection {
           startTime: Date.now(),
           lastUpdate: Date.now()
         });
-        
+
         // Setup callbacks
         if (onProgress) {
           this.progressCallbacks.set(taskId, onProgress);
@@ -293,7 +285,7 @@ class ComputerAgentConnection {
         if (onStatusChange) {
           this.taskCallbacks.set(taskId, onStatusChange);
         }
-        
+
         // Return task info instead of waiting
         return {
           success: true,
@@ -302,7 +294,7 @@ class ComputerAgentConnection {
           message: `Task ${taskId} enqueued with priority ${priority}`
         };
       }
-      
+
       return response;
     } catch (error) {
       console.error(`Error sending action ${action} to Computer Agent:`, error);
@@ -353,12 +345,12 @@ class ComputerAgentConnection {
   async cancelTask(taskId) {
     try {
       const response = await this.sendMessage('cancel_task', { task_id: taskId }, true);
-      
+
       // Clean up local tracking
       this.activeTasks.delete(taskId);
       this.progressCallbacks.delete(taskId);
       this.taskCallbacks.delete(taskId);
-      
+
       return response;
     } catch (error) {
       console.error(`Error cancelling task ${taskId}:`, error);
@@ -421,15 +413,15 @@ class ComputerAgentConnection {
    */
   async waitForAllTasks(timeout = 60000) {
     const startTime = Date.now();
-    
+
     while (this.activeTasks.size > 0) {
       if (Date.now() - startTime > timeout) {
         throw new Error('Timeout waiting for tasks to complete');
       }
-      
+
       await new Promise(resolve => setTimeout(resolve, 1000));
     }
-    
+
     console.log('All tasks completed');
   }
 
@@ -440,7 +432,7 @@ class ComputerAgentConnection {
     if (this.messageQueue.length === 0) return;
 
     console.log(`Processing ${this.messageQueue.length} queued messages...`);
-    
+
     const queue = [...this.messageQueue];
     this.messageQueue = [];
 
@@ -474,26 +466,6 @@ class ComputerAgentConnection {
       // For server mode, we just wait for the client to reconnect
       console.log('Waiting for Computer Agent to reconnect...');
     }, this.reconnectDelay);
-  }
-
-  /**
-   * Set status change callback
-   */
-  setStatusCallback(callback) {
-    this.statusCallback = callback;
-  }
-
-  /**
-   * Notify status change
-   */
-  notifyStatusChange() {
-    if (this.statusCallback) {
-      try {
-        this.statusCallback(this.getStatus());
-      } catch (error) {
-        console.error('Error in status callback:', error);
-      }
-    }
   }
 
   /**
@@ -546,9 +518,9 @@ class ComputerAgentConnection {
    * Fill form
    */
   async fillForm(formData, targetUrl = null, options = {}) {
-    return await this.sendAction('advanced_fill_form', { 
-      form_data: formData, 
-      target_url: targetUrl 
+    return await this.sendAction('advanced_fill_form', {
+      form_data: formData,
+      target_url: targetUrl
     }, options);
   }
 
@@ -556,9 +528,9 @@ class ComputerAgentConnection {
    * Fill form (parallel)
    */
   async fillFormParallel(formData, targetUrl = null, callbacks = {}) {
-    return await this.sendParallelAction('advanced_fill_form', { 
-      form_data: formData, 
-      target_url: targetUrl 
+    return await this.sendParallelAction('advanced_fill_form', {
+      form_data: formData,
+      target_url: targetUrl
     }, callbacks);
   }
 
@@ -566,7 +538,7 @@ class ComputerAgentConnection {
    * Smart click element
    */
   async clickElement(elementDescription, clickType = 'single', options = {}) {
-    return await this.sendAction('smart_click', { 
+    return await this.sendAction('smart_click', {
       element_description: elementDescription,
       click_type: clickType
     }, options);
@@ -576,7 +548,7 @@ class ComputerAgentConnection {
    * Smart click element (parallel)
    */
   async clickElementParallel(elementDescription, clickType = 'single', callbacks = {}) {
-    return await this.sendParallelAction('smart_click', { 
+    return await this.sendParallelAction('smart_click', {
       element_description: elementDescription,
       click_type: clickType
     }, callbacks);
@@ -586,8 +558,8 @@ class ComputerAgentConnection {
    * Extract page content
    */
   async extractPageContent(contentType = 'all', options = {}) {
-    return await this.sendAction('extract_page_content', { 
-      content_type: contentType 
+    return await this.sendAction('extract_page_content', {
+      content_type: contentType
     }, options);
   }
 
@@ -595,8 +567,8 @@ class ComputerAgentConnection {
    * Extract page content (parallel)
    */
   async extractPageContentParallel(contentType = 'all', callbacks = {}) {
-    return await this.sendParallelAction('extract_page_content', { 
-      content_type: contentType 
+    return await this.sendParallelAction('extract_page_content', {
+      content_type: contentType
     }, callbacks);
   }
 
@@ -604,8 +576,8 @@ class ComputerAgentConnection {
    * Extract data (legacy method for backward compatibility)
    */
   async extractData(dataDescription, options = {}) {
-    return await this.sendAction('extract_data', { 
-      data_description: dataDescription 
+    return await this.sendAction('extract_data', {
+      data_description: dataDescription
     }, options);
   }
 
@@ -620,7 +592,7 @@ class ComputerAgentConnection {
    * Wait for element
    */
   async waitForElement(elementDescription, timeout = 10000, options = {}) {
-    return await this.sendAction('wait_for_element', { 
+    return await this.sendAction('wait_for_element', {
       element_description: elementDescription,
       timeout: timeout
     }, options);
@@ -630,7 +602,7 @@ class ComputerAgentConnection {
    * Scroll page
    */
   async scrollPage(direction = 'down', amount = 'page', options = {}) {
-    return await this.sendAction('scroll_page', { 
+    return await this.sendAction('scroll_page', {
       direction: direction,
       amount: amount
     }, options);
@@ -654,8 +626,8 @@ class ComputerAgentConnection {
    * Execute general task
    */
   async executeTask(taskDescription, options = {}) {
-    return await this.sendAction('general_task', { 
-      task: taskDescription 
+    return await this.sendAction('general_task', {
+      task: taskDescription
     }, options);
   }
 
@@ -663,8 +635,8 @@ class ComputerAgentConnection {
    * Execute general task (parallel)
    */
   async executeTaskParallel(taskDescription, callbacks = {}) {
-    return await this.sendParallelAction('general_task', { 
-      task: taskDescription 
+    return await this.sendParallelAction('general_task', {
+      task: taskDescription
     }, callbacks);
   }
 
@@ -672,7 +644,7 @@ class ComputerAgentConnection {
    * Handle alert dialog
    */
   async handleAlert(action = 'accept', textInput = null, options = {}) {
-    return await this.sendAction('handle_alert', { 
+    return await this.sendAction('handle_alert', {
       action: action,
       text_input: textInput
     }, options);
@@ -682,8 +654,8 @@ class ComputerAgentConnection {
    * Verify form completion
    */
   async verifyForm(formData, options = {}) {
-    return await this.sendAction('verify_form', { 
-      form_data: formData 
+    return await this.sendAction('verify_form', {
+      form_data: formData
     }, options);
   }
 
@@ -719,15 +691,15 @@ class ComputerAgentConnection {
    */
   async executeWorkflow(workflow) {
     const results = [];
-    
+
     for (const step of workflow) {
       const { action, data, blocking = true, wait_for_previous = false } = step;
-      
+
       if (wait_for_previous && results.length > 0) {
         // Wait for all previous non-blocking tasks
         await this.waitForAllTasks();
       }
-      
+
       try {
         const result = await this.sendAction(action, data, { blocking });
         results.push(result);
@@ -738,7 +710,7 @@ class ComputerAgentConnection {
         }
       }
     }
-    
+
     return {
       success: results.every(r => r.success),
       results: results,

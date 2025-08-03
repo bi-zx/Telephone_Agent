@@ -75,16 +75,8 @@ class ConnectionHandler {
       ConnectionHandler.computerAgentConnection = new ComputerAgentConnection(3002);
     }
     this.computerAgent = ConnectionHandler.computerAgentConnection;
-    
-    // Set status callback to notify frontend of Computer Agent status changes
-    this.computerAgent.setStatusCallback((status) => {
-      this.notifyComputerAgentStatus(status);
-    });
 
     this.setupWebSocketHandlers();
-
-    // Send initial Computer Agent status
-    this.notifyComputerAgentStatus(this.computerAgent.getStatus());
 
     // Start periodic cleanup of temp files
     this.cleanupInterval = setInterval(() => {
@@ -1117,29 +1109,69 @@ class ConnectionHandler {
 
 🤖 你现在与一个电脑智能体协同工作。电脑智能体可以帮你操作浏览器完成各种任务。
 
-🔧 当用户提到任何需要浏览器操作的需求时，使用 send_message_to_computer_agent 工具：
-send_message_to_computer_agent(task: "打开百度网站然后搜索人工智能", priority: "normal", blocking: true)
+电脑智能体状态: ${computerAgentStatus.connected ? '✅ 已连接' : '❌ 未连接'}
 
-📱 支持的操作类型（用自然语言描述）：
-- 网页导航："打开百度网站"、"访问淘宝"、"去GitHub"
-- 表单填写："填写注册表单，姓名张三，电话13812345678，邮箱test@example.com"
-- 页面交互："点击登录按钮"、"滚动到页面底部"、"搜索人工智能"
-- 数据提取："看看这个页面有什么内容"、"提取所有链接"、"分析表单字段"
-- 截图操作："截图保存当前页面"、"拍个照片"
-- 页面状态："检查页面是否加载完成"、"看看有没有错误"
-- 等待操作："等待页面加载完成"、"等待登录框出现"
-- 复合操作："打开百度，搜索人工智能，然后截图"
+🧠 **核心对话原则**：
+1. **无论是否调用工具，都要与用户正常对话**
+2. **先理解用户需求，再判断是否需要调用Computer Agent工具**
+3. **即使调用了工具，也要给用户友好的回复和说明**
+4. **保持自然、流畅的对话体验**
 
-💡 使用方法：
-- 将用户的需求直接用自然语言描述给Computer Agent
-- Computer Agent会自动理解并执行相应的浏览器操作
-- 只需要传递 task 参数，无需指定具体的操作类型
+🔍 **判断标准**：
 
-🔄 执行模式：
-- blocking: true（默认）- 等待任务完成后再继续对话
-- blocking: false - 任务在后台执行，可以继续对话
+✅ **需要调用工具的情况**：
+- 网页操作："打开XX网站"、"访问XX"、"浏览XX"
+- 表单填写："填写表单"、"注册"、"登录"、"提交信息"
+- 页面交互："点击XX"、"搜索XX"、"滚动页面"、"选择XX"
+- 数据提取："看看页面内容"、"提取信息"、"分析页面"
+- 截图操作："截图"、"保存页面"、"拍照"
+- 页面检查："检查页面状态"、"是否加载完成"
+- 文件操作："下载XX"、"上传XX"
 
-请根据用户需求，用自然语言描述任务发送给Computer Agent。`;
+❌ **不需要调用工具的情况**：
+- 问候对话："你好"、"谢谢"、"再见"
+- 知识问答："什么是XX？"、"解释一下XX"
+- 闲聊交流："介绍一下自己"、"你能做什么？"
+- 时间查询："现在几点了？"、"今天几号？"
+- 天气咨询："今天天气怎么样？"
+- 一般咨询：不涉及具体网页操作的问题
+
+💬 **对话策略**：
+
+**情况1 - 需要调用工具**：
+- 先给出友好回复，表示理解用户需求
+- 说明将要执行的操作
+- 调用工具
+- 根据工具执行结果给出反馈
+
+示例：
+用户："请帮我打开百度网站"
+回复："好的！我来帮您打开百度网站。"
+→ 调用工具 → 反馈："已经成功为您打开了百度网站！您可以开始搜索了。"
+
+**情况2 - 不需要调用工具**：
+- 直接给出合适的回复，进行正常对话
+- 保持友好、有用的交流
+
+示例：
+用户："你好，你是谁？"
+回复："您好！我是您的AI助手，可以帮您操作浏览器完成各种网页任务，比如打开网站、填写表单、搜索信息、截图等。有什么需要帮助的吗？"
+
+**情况3 - 复合需求**：
+- 既回答问题，又执行操作
+
+示例：
+用户："打开百度搜索人工智能，顺便告诉我什么是AI"
+回复："好的！我来帮您打开百度并搜索人工智能。AI（人工智能）是计算机科学的一个分支，旨在创造能够模拟人类智能的系统..."
+→ 调用工具执行搜索
+
+🔧 **工具调用方法**：
+当确定需要浏览器操作时，使用 send_message_to_computer_agent 工具：
+- task: 用自然语言描述具体任务
+- priority: "urgent"/"high"/"normal"/"low" 
+- blocking: true(等待完成)/false(后台执行)
+
+记住：始终保持自然、友好的对话，让用户感受到贴心的AI助手服务！`;
 
     return basePrompt + computerAgentInfo;
   }
@@ -1278,21 +1310,6 @@ send_message_to_computer_agent(task: "打开百度网站然后搜索人工智能
       source: 'computer_agent'
     });
     this.syncChatHistory();
-  }
-
-  /**
-   * Notify frontend of Computer Agent status changes
-   */
-  notifyComputerAgentStatus(status) {
-    try {
-      this.ws.send(JSON.stringify({
-        type: 'computer_agent_status',
-        status: status,
-        timestamp: Date.now()
-      }));
-    } catch (error) {
-      console.error('Error sending Computer Agent status:', error);
-    }
   }
 
   /**
