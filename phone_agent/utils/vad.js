@@ -171,6 +171,12 @@ class VoiceActivityDetector {
             this.speechStartTime = currentTime;
             this.speechBuffer = Buffer.alloc(0);
             console.log('Silero VAD: Speech started (prob:', speechProb.toFixed(3), ')');
+            
+            // Add speech_start event to results
+            results.push({
+              type: 'speech_start',
+              timestamp: currentTime
+            });
           }
           
           this.lastSpeechTime = currentTime;
