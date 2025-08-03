@@ -494,9 +494,19 @@ class BrowserController:
                         "message": "浏览器启动失败"
                     }
             
+            # Append additional operation guidelines to task description
+            enhanced_task_description = f"""{task_description}
+
+请注意以下浏览器操作提示：
+1. 输入框中若存在内容，则覆盖后输入
+2. 输入框中输入完成后点击Enter
+3. 若弹出登录界面，提醒用户登录
+4. 非登录弹窗一律关闭
+"""
+            
             # Create browser agent for this task
             agent = BrowserAgent(
-                task=task_description,
+                task=enhanced_task_description,
                 llm=self.llm,
                 controller=self.controller,
                 browser_session=self.browser_session,
@@ -538,10 +548,20 @@ class BrowserController:
                         "message": "浏览器启动失败"
                     }
             
+            # Append additional operation guidelines to task description
+            enhanced_task_description = f"""{task_description}
+
+请注意以下浏览器操作提示：
+1. 输入框中若存在内容，则覆盖后输入
+2. 输入框中输入完成后点击Enter
+3. 若弹出登录界面，提醒用户登录
+4. 非登录弹窗一律关闭
+"""
+            
             # Create new agent if not provided
             if agent is None:
                 agent = BrowserAgent(
-                    task=task_description,
+                    task=enhanced_task_description,
                     llm=self.llm,
                     controller=self.controller,
                     browser_session=self.browser_session,
@@ -549,7 +569,7 @@ class BrowserController:
                 )
             else:
                 # Add new task to existing agent
-                agent.add_new_task(task_description)
+                agent.add_new_task(enhanced_task_description)
             
             # Execute the task
             result = await agent.run(max_steps=15)
