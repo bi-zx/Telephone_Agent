@@ -25,6 +25,10 @@ class ComputerAgentConnection {
     this.maxConcurrentTasks = 3;
     this.taskCallbacks = new Map(); // Callbacks for task updates
     this.progressCallbacks = new Map(); // Progress update callbacks
+    
+    // Step update tracking
+    this.stepUpdateCallbacks = []; // Callbacks for step updates from computer agent
+    this.latestStepUpdate = null; // Store the latest step update
 
     this.setupWebSocketServer();
   }
@@ -131,8 +135,40 @@ class ComputerAgentConnection {
       case 'result':
         console.log(`Computer Agent result: ${message.data.message}`);
         break;
+      case 'from_computer_agent':
+        this.handleFromComputerAgentMessage(message.data);
+        break;
       default:
         console.log('Unknown message type from Computer Agent:', message.type);
+    }
+  }
+
+  /**
+   * Handle from_computer_agent messages containing step updates
+   */
+  handleFromComputerAgentMessage(data) {
+    if (data.type === 'step_update') {
+      const { task_description, evaluation_previous_goal, next_goal, timestamp } = data;
+      
+      console.log('\n🤖 Computer Agent Step Update:');
+      console.log(`📋 Task: ${task_description}`);
+      console.log(`✅ Evaluation: ${evaluation_previous_goal}`);
+      console.log(`🎯 Next Goal: ${next_goal}`);
+      console.log(`⏰ Time: ${new Date(timestamp * 1000).toLocaleTimeString()}\n`);
+      
+      // Store the latest update
+      this.latestStepUpdate = data;
+      
+      // Notify registered callbacks if any
+      if (this.stepUpdateCallbacks.length > 0) {
+        this.stepUpdateCallbacks.forEach(callback => {
+          try {
+            callback(data);
+          } catch (error) {
+            console.error('Error in step update callback:', error);
+          }
+        });
+      }
     }
   }
 
@@ -480,8 +516,44 @@ class ComputerAgentConnection {
       reconnectAttempts: this.reconnectAttempts,
       activeTasks: this.activeTasks.size,
       parallelProcessingEnabled: this.enableParallelProcessing,
-      maxConcurrentTasks: this.maxConcurrentTasks
+      maxConcurrentTasks: this.maxConcurrentTasks,
+      latestStepUpdate: this.latestStepUpdate
     };
+  }
+
+  /**
+   * Register a callback for step updates from computer agent
+   */
+  onStepUpdate(callback) {
+    if (typeof callback === 'function') {
+      this.stepUpdateCallbacks.push(callback);
+      
+      // If we have a latest update, immediately call the callback
+      if (this.latestStepUpdate) {
+        try {
+          callback(this.latestStepUpdate);
+        } catch (error) {
+          console.error('Error calling step update callback:', error);
+        }
+      }
+    }
+  }
+
+  /**
+   * Remove a step update callback
+   */
+  offStepUpdate(callback) {
+    const index = this.stepUpdateCallbacks.indexOf(callback);
+    if (index > -1) {
+      this.stepUpdateCallbacks.splice(index, 1);
+    }
+  }
+
+  /**
+   * Get the latest step update
+   */
+  getLatestStepUpdate() {
+    return this.latestStepUpdate;
   }
 
   /**

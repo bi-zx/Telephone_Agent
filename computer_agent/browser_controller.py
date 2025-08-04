@@ -41,6 +41,7 @@ class BrowserController:
         self.browser = None
         self.context = None
         self.keep_alive = False
+        self.websocket_client = None  # Reference to websocket client
         self._initialize_components()
         
     def _initialize_components(self):
@@ -64,6 +65,48 @@ class BrowserController:
         except Exception as e:
             logger.error(f"Failed to initialize browser components: {e}")
             raise
+    
+    def set_websocket_client(self, websocket_client):
+        """Set the websocket client for sending messages to phone agent"""
+        self.websocket_client = websocket_client
+        logger.info("WebSocket client set in BrowserController")
+    
+    async def send_message_to_phone_agent(self, eval_goal: str, next_goal: str, task_description: str = "") -> bool:
+        """Send current evaluation and next goal to phone agent"""
+        try:
+            if not self.websocket_client:
+                logger.warning("WebSocket client not set, cannot send message to phone agent")
+                return False
+            
+            from message_handler import MessageHandler
+            message_handler = MessageHandler()
+            
+            # Create message with from_computer_agent data
+            message = message_handler.create_message(
+                "phone_agent",
+                "from_computer_agent",
+                {
+                    "type": "step_update",
+                    "task_description": task_description,
+                    "evaluation_previous_goal": eval_goal,
+                    "next_goal": next_goal,
+                    "timestamp": datetime.now().timestamp()
+                }
+            )
+            
+            # Send message
+            success = await self.websocket_client.send_raw_message(message)
+            
+            if success:
+                logger.info(f"Sent step update to phone agent - Eval: {eval_goal[:50]}... Next: {next_goal[:50]}...")
+            else:
+                logger.warning("Failed to send step update to phone agent")
+            
+            return success
+            
+        except Exception as e:
+            logger.error(f"Error sending message to phone agent: {e}")
+            return False
     
     async def start_browser(self, keep_alive: bool = True) -> bool:
         """Start the browser session"""
@@ -217,6 +260,23 @@ class BrowserController:
             # Create a simple navigation task
             task = f"Navigate to {url}"
             
+            # Create step hook for navigation
+            async def on_step_end(agent):
+                """Hook to send step information to phone agent"""
+                try:
+                    if agent.state.last_model_output:
+                        eval_goal = agent.state.last_model_output.evaluation_previous_goal or ""
+                        next_goal = agent.state.last_model_output.next_goal or ""
+                        
+                        # Send to phone agent
+                        await self.send_message_to_phone_agent(
+                            eval_goal=eval_goal,
+                            next_goal=next_goal,
+                            task_description=task
+                        )
+                except Exception as e:
+                    logger.error(f"Error in navigation step hook: {e}")
+            
             # Create browser agent for this task
             agent = BrowserAgent(
                 task=task,
@@ -226,8 +286,8 @@ class BrowserController:
                 use_vision=True
             )
             
-            # Execute navigation
-            result = await agent.run(max_steps=3)
+            # Execute navigation with step hook
+            result = await agent.run(max_steps=3, on_step_end=on_step_end)
             
             return {
                 "success": True,
@@ -316,6 +376,23 @@ class BrowserController:
             task = "Fill the form with the following information:\n" + "\n".join(form_instructions)
             task += "\n\nMake sure to handle different types of form elements appropriately (text inputs, dropdowns, radio buttons, checkboxes, etc.)"
             
+            # Create step hook for form filling
+            async def on_step_end(agent):
+                """Hook to send step information to phone agent"""
+                try:
+                    if agent.state.last_model_output:
+                        eval_goal = agent.state.last_model_output.evaluation_previous_goal or ""
+                        next_goal = agent.state.last_model_output.next_goal or ""
+                        
+                        # Send to phone agent
+                        await self.send_message_to_phone_agent(
+                            eval_goal=eval_goal,
+                            next_goal=next_goal,
+                            task_description=f"Form filling: {', '.join(form_data.keys())}"
+                        )
+                except Exception as e:
+                    logger.error(f"Error in form filling step hook: {e}")
+            
             # Create browser agent for this task
             agent = BrowserAgent(
                 task=task,
@@ -326,7 +403,7 @@ class BrowserController:
             )
             
             # Execute form filling with more steps for complex forms
-            result = await agent.run(max_steps=15)
+            result = await agent.run(max_steps=15, on_step_end=on_step_end)
             
             # Verify form completion
             verification_result = await self.verify_form_completion(form_data)
@@ -365,6 +442,23 @@ class BrowserController:
             
             task = f"Click on the {element_description}"
             
+            # Create step hook for clicking
+            async def on_step_end(agent):
+                """Hook to send step information to phone agent"""
+                try:
+                    if agent.state.last_model_output:
+                        eval_goal = agent.state.last_model_output.evaluation_previous_goal or ""
+                        next_goal = agent.state.last_model_output.next_goal or ""
+                        
+                        # Send to phone agent
+                        await self.send_message_to_phone_agent(
+                            eval_goal=eval_goal,
+                            next_goal=next_goal,
+                            task_description=task
+                        )
+                except Exception as e:
+                    logger.error(f"Error in click step hook: {e}")
+            
             # Create browser agent for this task
             agent = BrowserAgent(
                 task=task,
@@ -374,8 +468,8 @@ class BrowserController:
                 use_vision=True
             )
             
-            # Execute click
-            result = await agent.run(max_steps=3)
+            # Execute click with step hook
+            result = await agent.run(max_steps=3, on_step_end=on_step_end)
             
             return {
                 "success": True,
@@ -504,6 +598,23 @@ class BrowserController:
 4. 非登录弹窗一律关闭
 """
             
+            # Create custom step hook to capture and send agent state
+            async def on_step_end(agent):
+                """Hook to send step information to phone agent"""
+                try:
+                    if agent.state.last_model_output:
+                        eval_goal = agent.state.last_model_output.evaluation_previous_goal or ""
+                        next_goal = agent.state.last_model_output.next_goal or ""
+                        
+                        # Send to phone agent
+                        await self.send_message_to_phone_agent(
+                            eval_goal=eval_goal,
+                            next_goal=next_goal,
+                            task_description=task_description
+                        )
+                except Exception as e:
+                    logger.error(f"Error in step hook: {e}")
+            
             # Create browser agent for this task
             agent = BrowserAgent(
                 task=enhanced_task_description,
@@ -514,8 +625,8 @@ class BrowserController:
                 max_actions_per_step=1
             )
             
-            # Execute the task
-            result = await agent.run(max_steps=15)
+            # Execute the task with step hooks
+            result = await agent.run(max_steps=15, on_step_end=on_step_end)
             
             return {
                 "success": True,

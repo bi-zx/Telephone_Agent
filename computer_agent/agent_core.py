@@ -121,6 +121,9 @@ class ComputerAgent:
             if not connected:
                 raise Exception("Failed to connect to Phone Agent")
             
+            # Set websocket client in browser controller
+            self.browser_controller.set_websocket_client(self.websocket_client)
+            
             self.status = "connected"
             self.is_running = True
             
