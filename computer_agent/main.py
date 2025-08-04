@@ -48,7 +48,7 @@ Examples:
   python main.py --headless
 
   # Set custom OpenAI model
-  python main.py --model gpt-4o-mini
+  python main.py --model gpt-4.1
         """
     )
     
@@ -172,34 +172,8 @@ async def main():
         logger.error(f"❌ Fatal error: {e}")
         sys.exit(1)
 
-def install_playwright():
-    """Install Playwright browsers if needed"""
-    try:
-        import subprocess
-        logger.info("Installing Playwright browsers...")
-        result = subprocess.run(
-            [sys.executable, '-m', 'playwright', 'install', 'chromium'],
-            capture_output=True,
-            text=True
-        )
-        if result.returncode == 0:
-            logger.info("✅ Playwright browsers installed successfully")
-        else:
-            logger.warning(f"⚠️  Playwright installation warning: {result.stderr}")
-    except Exception as e:
-        logger.warning(f"⚠️  Could not install Playwright browsers: {e}")
-
 if __name__ == "__main__":
     try:
-        # Check if this is the first run
-        if not os.path.exists('.agent_initialized'):
-            print("🚀 First-time setup...")
-            install_playwright()
-            
-            # Create initialization marker
-            with open('.agent_initialized', 'w') as f:
-                f.write("Computer Agent initialized\n")
-        
         # Run the main application
         asyncio.run(main())
         
