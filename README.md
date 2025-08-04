@@ -99,6 +99,8 @@ cd phone_agent/models
 wget https://huggingface.co/deepghs/silero-vad-onnx/resolve/main/silero_vad.onnx
 ```
 
+下载ffmpeg，Windows添加到System PATH
+
 ## ⚙️ 配置说明
 
 ### 1. 配置环境变量
