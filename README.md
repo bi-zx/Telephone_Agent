@@ -2,7 +2,7 @@
 
 一个边打电话边操作电脑的双智能体系统，实现"一心二用"的智能协作。系统由电话Agent和电脑Agent协同工作，通过语音对话获取用户信息并自动在网页上执行操作。
 
-## 🌟 特性
+## 一、🌟 特性
 
 - 🎤 **实时语音交互**：基于ASR + LLM + TTS的语音对话系统
 - 🖥️ **智能网页操作**：基于browser-use框架的自动化浏览器操作
@@ -12,7 +12,7 @@
 - 🌐 **WebSocket通信**：Agent间通过WebSocket实现实时双向通信
 - 📊 **实时监控**：支持延迟监控和日志记录
 
-## 🏗️ 系统架构
+## 二、🏗️ 系统架构
 
 ```
 User ←→ Phone Agent ←→ WebSocket ←→ Computer Agent ←→ Browser
@@ -39,7 +39,7 @@ User ←→ Phone Agent ←→ WebSocket ←→ Computer Agent ←→ Browser
 - **技术栈**：Next.js + React + TypeScript
 - **功能**：语音录制、音频播放、实时通信界面
 
-## 📁 项目结构
+## 三、📁 项目结构
 
 ```
 Telephone_Agent/
@@ -68,23 +68,16 @@ Telephone_Agent/
 └── README.md
 ```
 
-## 🚀 快速开始
+## 四、🚀 快速开始
 
 ### 环境要求
 
-- Node.js 16+
+- Node.js 20+
 - Python 3.11+
 - 现代浏览器（支持WebAudio API）
 - API密钥（至少一组ASR+LLM+TTS）
 
-### 1. 克隆项目
-
-```bash
-git clone [repository-url]
-cd Telephone_Agent
-```
-
-### 2. 安装依赖
+### 安装依赖
 
 ```bash
 # 安装电话Agent依赖
@@ -201,7 +194,7 @@ LLM_PROVIDER: 'openrouter-gpt4o', // GPT-4o
 TTS_PROVIDER: 'siliconflow'       // Fish Audio
 ```
 
-## 🎯 启动系统
+## 五、🎯 启动系统
 
 ### 方式一：使用启动脚本（推荐）
 
@@ -255,7 +248,7 @@ python main.py
 - **电话Agent WebSocket**: ws://localhost:8848
 - **电脑Agent**: 通过WebSocket连接到电话Agent
 
-## 🧪 测试系统
+## 六、🧪 测试系统
 
 ### 1. 测试Provider配置
 
@@ -276,7 +269,7 @@ node run-tests.js
 3. 说话测试语音识别和回复
 4. 观察电脑Agent是否正常连接和响应
 
-## 📖 使用示例
+## 七、📖 使用示例
 
 ### 典型工作流程
 
@@ -303,7 +296,7 @@ node run-tests.js
 电话Agent → 用户: "抱歉，页面上似乎没有找到下一步按钮，让我重新寻找一下"
 ```
 
-## 🛠️ 开发指南
+## 八、🛠️ 开发指南
 
 ### Agent间通信协议
 
@@ -323,7 +316,7 @@ Agents通过WebSocket使用自然语言通信，消息格式：
 
 编辑 `phone_agent/config.js` 中的 `SYSTEM_PROMPT` 字段。
 
-## 🔧 故障排除
+## 九、🔧 故障排除
 
 ### 常见问题
 
@@ -343,39 +336,10 @@ Agents通过WebSocket使用自然语言通信，消息格式：
    - 检查WebSocket URL配置
    - 确认防火墙设置
 
-### 性能优化
-
-- **降低延迟**：使用Siliconflow ASR + ARK LLM
-- **提高精度**：使用OpenAI ASR + OpenAI LLM
-- **海外部署**：使用OpenRouter避免地域限制
-
-## 📝 日志和监控
+## 十、📝 日志
 
 ### 日志位置
-- 电话Agent日志：控制台输出
-- 电脑Agent日志：`computer_agent/computer_agent.log`
-- 启动脚本日志：`logs/` 目录（Linux/Mac）
+- 电话Agent日志：`/logs/phone_agent.log`
+- 电脑Agent日志：`/logs/computer_agent.log`
+- 前端日志：`/logs/frontend.log` 
 
-### 监控指标
-- 语音识别延迟
-- LLM响应时间
-- TTS生成时间
-- WebSocket连接状态
-
-## 🤝 贡献
-
-欢迎提交Issue和Pull Request来改进项目。
-
-## 📄 许可证
-
-MIT License
-
-## 🙏 致谢
-
-- [browser-use](https://github.com/browser-use/browser-use) - 浏览器自动化框架
-- OpenAI - 语音和语言模型服务
-- Siliconflow - 高效的ASR和TTS服务
-
----
-
-如有问题，请查看文档或提交Issue获取帮助。
