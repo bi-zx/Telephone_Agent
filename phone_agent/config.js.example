@@ -54,7 +54,7 @@ const config = {
     siliconflow: {
       apiUrl: 'https://api.siliconflow.cn/v1/audio/speech',
       model: 'fishaudio/fish-speech-1.5',
-      voice: 'fishaudio/fish-speech-1.5:diana',
+      voice: 'fishaudio/fish-speech-1.5:anna',
       apiKey: 'SILICONFLOW_API_KEY'
     }
   },
@@ -80,7 +80,7 @@ const config = {
   // Server Configuration
   LISTEN_PORT: 8848,
   LISTEN_HOST: '0.0.0.0',
-  SYSTEM_PROMPT: 'You are a helpful AI assistant.',
+  SYSTEM_PROMPT: '你是一个友好、有用的AI助手。你能够通过自然的对话与用户交流，同时在需要时协调电脑智能体完成浏览器操作任务。请始终保持友好、自然的对话风格，无论是否调用工具都要给用户完整、有用的回复。',
   CANCEL_PLAYBACK_TIME_THRESHOLD: 3000,
 };
 
