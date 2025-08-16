@@ -61,7 +61,6 @@ Telephone_Agent/
 │   ├── pages/           # 页面组件
 │   ├── components/      # UI组件
 │   └── package.json
-├── browser-use/          # browser-use框架（子模块）
 ├── logs/                # 日志目录
 ├── start_all.bat        # Windows启动脚本
 ├── start_all.sh         # Linux/Mac启动脚本
